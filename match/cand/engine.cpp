@@ -18,11 +18,12 @@
 #define KAMI_BAKED
 #endif
 #endif
+static int32_t VALN[8]={0,600,270,120,120,10000,285,60}; // cand: tuned theo he so trong so (xem tuneRebuild)
 #ifdef KAMI_TUNE
 #define KT_N 21
 static double TP[KT_N];
 static double EVEx[16],EVDx[16];
-static void tuneRebuild(){const int idx[8]={-1,0,1,5,4,-1,2,3};for(int c=0;c<16;c++){int t=c&7;EVEx[c]=EVEv[c];EVDx[c]=EVDv[c];if(t>=1&&t<=7&&idx[t]>=0){EVEx[c]=EVEv[c]*TP[idx[t]];EVDx[c]=EVDv[c]*TP[6];}}}
+static void tuneRebuild(){{const int ix[8]={-1,0,1,5,4,-1,2,3};static const int V0[8]={0,600,270,120,120,10000,285,60};for(int t=1;t<8;t++)VALN[t]=ix[t]>=0?(int)(V0[t]*TP[ix[t]]+0.5):V0[t];}const int idx[8]={-1,0,1,5,4,-1,2,3};for(int c=0;c<16;c++){int t=c&7;EVEx[c]=EVEv[c];EVDx[c]=EVDv[c];if(t>=1&&t<=7&&idx[t]>=0){EVEx[c]=EVEv[c]*TP[idx[t]];EVDx[c]=EVDv[c]*TP[6];}}}
 #ifdef KAMI_BAKED
 #include "tuned_params.h"   // #define KAMI_BAKE_VALUES {21 so}
 static struct TuneInit{TuneInit(){const double b[KT_N]=KAMI_BAKE_VALUES;for(int i=0;i<KT_N;i++)TP[i]=b[i];tuneRebuild();}} tuneInit_;
