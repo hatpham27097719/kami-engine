@@ -18,12 +18,11 @@
 #define KAMI_BAKED
 #endif
 #endif
-static int32_t VALN[8]={0,600,270,120,120,10000,285,60}; // cand: tuned theo he so trong so (xem tuneRebuild)
 #ifdef KAMI_TUNE
 #define KT_N 21
 static double TP[KT_N];
 static double EVEx[16],EVDx[16];
-static void tuneRebuild(){{const int ix[8]={-1,0,1,5,4,-1,2,3};static const int V0[8]={0,600,270,120,120,10000,285,60};for(int t=1;t<8;t++)VALN[t]=ix[t]>=0?(int)(V0[t]*TP[ix[t]]+0.5):V0[t];}const int idx[8]={-1,0,1,5,4,-1,2,3};for(int c=0;c<16;c++){int t=c&7;EVEx[c]=EVEv[c];EVDx[c]=EVDv[c];if(t>=1&&t<=7&&idx[t]>=0){EVEx[c]=EVEv[c]*TP[idx[t]];EVDx[c]=EVDv[c]*TP[6];}}}
+static void tuneRebuild(){const int idx[8]={-1,0,1,5,4,-1,2,3};for(int c=0;c<16;c++){int t=c&7;EVEx[c]=EVEv[c];EVDx[c]=EVDv[c];if(t>=1&&t<=7&&idx[t]>=0){EVEx[c]=EVEv[c]*TP[idx[t]];EVDx[c]=EVDv[c]*TP[6];}}}
 #ifdef KAMI_BAKED
 #include "tuned_params.h"   // #define KAMI_BAKE_VALUES {21 so}
 static struct TuneInit{TuneInit(){const double b[KT_N]=KAMI_BAKE_VALUES;for(int i=0;i<KT_N;i++)TP[i]=b[i];tuneRebuild();}} tuneInit_;
@@ -111,11 +110,12 @@ struct Worker {
   int32_t H1=0,H2=0; double mat=0,matD=0,mat2=0; int att=0, STM=0;
   int8_t uCap[MAXP]; int32_t uH1[MAXP],uH2[MAXP]; double uMat[MAXP],uMat2[MAXP],uMatD[MAXP]; int8_t uAtt[MAXP];
   int32_t MVS[MAXP*MS], SCS[MAXP*MS], HT[16*90], KL[MAXP*2], QL[MAXP*64];
+  int32_t CM[16*90]; int16_t PMP[MAXP];   // countermove: nuoc tra loi nuoc doi phuong vua di (quan*90+o den)
   int KL0=0,KL1=0;
   double OPA=0,OPB=0;
 void mk(int m,int ply){
   int f=m&127,t=m>>7,pc=B[f],cp=B[t],s=pc>>3,pk=pc*90; double sg=s?-1:1;
-  uCap[ply]=cp;uH1[ply]=H1;uH2[ply]=H2;uMat[ply]=mat;uMatD[ply]=matD;uAtt[ply]=att;uMat2[ply]=mat2;
+  PMP[ply]=(int16_t)(pk+t);uCap[ply]=cp;uH1[ply]=H1;uH2[ply]=H2;uMat[ply]=mat;uMatD[ply]=matD;uAtt[ply]=att;uMat2[ply]=mat2;
   H1^=Z1[pk+f]^Z1[pk+t]^ZS1;H2^=Z2[pk+f]^Z2[pk+t]^ZS2;
   mat+=sg*(PSTv[pk+t]-PSTv[pk+f]);mat2+=sg*(DPT[pk+t]-DPT[pk+f]);
   if(cp!=0){int o=s^1,ck=cp*90,ct=cp&7;H1^=Z1[ck+t];H2^=Z2[ck+t];mat+=sg*(EVEx[cp]+PSTv[ck+t]);mat2+=sg*DPT[ck+t];matD+=sg*EVDx[cp];if(ct==1||ct==2||ct==6)att--;
@@ -138,6 +138,13 @@ bool inChk(int s){
   int b=k*16;for(int i=0,c=RKC[k];i<c;i++){if(B[RKN[b+i*2]]==eN&&B[RKN[b+i*2+1]]==0)return true;}
   int pv=s?k+9:k-9;if(pv>=0&&pv<90&&B[pv]==eP)return true;
   int cc=k%9;if(cc>0&&B[k-1]==eP)return true;if(cc<8&&B[k+1]==eP)return true;
+  return false;}
+bool attBy(int sq,int by){
+  int eb=by<<3,eR=eb+1,eN=eb+2,eC=eb+6,eP=eb+7;
+  for(int d=0;d<4;d++){int q=NXT[sq*4+d];bool scr=false;while(q>=0){int p=B[q];if(p!=0){if(!scr){if(p==eR)return true;scr=true;}else{if(p==eC)return true;break;}}q=NXT[q*4+d];}}
+  int b=sq*16;for(int i=0,c=RKC[sq];i<c;i++){if(B[RKN[b+i*2]]==eN&&B[RKN[b+i*2+1]]==0)return true;}
+  int pv=by?sq-9:sq+9;if(pv>=0&&pv<90&&B[pv]==eP)return true;
+  int cc=sq%9,rr=sq/9;if(by==0?rr<=4:rr>=5){if(cc>0&&B[sq-1]==eP)return true;if(cc<8&&B[sq+1]==eP)return true;}
   return false;}
 inline void aq(int o,int n,int f,int q,int pk){int m=f|(q<<7);MVS[o+n]=m;SCS[o+n]=i32((double)HT[pk+q]+PSTv[pk+q]-PSTv[pk+f]+(double)(m==KL0?90000:(m==KL1?89000:0)));}
 inline void ac(int o,int n,int f,int q,int pc,int cp){MVS[o+n]=f|(q<<7);SCS[o+n]=100000+VALN[cp&7]*10-VALN[pc&7];}
@@ -259,7 +266,7 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
     if(sEv==-99999)sEv=evS(false);
     if(sEv>=be){
       int R=2+(d>=7?1:0);
-      uH1[ply]=H1;uH2[ply]=H2;H1^=ZS1;H2^=ZS2;STM^=1;capf=0;
+      PMP[ply]=-1;uH1[ply]=H1;uH2[ply]=H2;H1^=ZS1;H2^=ZS2;STM^=1;capf=0;
       double nv=-ns(d-1-R,-be,-be+1,ply+1,false,false,ext);
       H1=uH1[ply];H2=uH2[ply];STM^=1;
       if(ABORT)return 0;
@@ -270,6 +277,8 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
     {int32_t m2=0,d2=0;if(ttProbe(h1,h2,m2,d2))ttm=m2;}}
   int o=ply*MS,n=gen(ply,false);
   if(ttm){for(int i=0;i<n;i++)if(MVS[o+i]==ttm){SCS[o+i]=2000000;break;}}
+  int pp=ply>0?(int)PMP[ply-1]:-1;
+  if(pp>=0){int cmv=CM[pp];if(cmv){for(int i=0;i<n;i++)if(MVS[o+i]==cmv){if(SCS[o+i]<88000)SCS[o+i]=88000;break;}}}
   bool doFut=false;
   if(!chk&&d<4&&std::fabs(al)<MV-100){if(sEv==-99999)sEv=evS(false);doFut=sEv+FUTM[d]<=al;}
   double best=-INF;int bm=0,flag=2,ms=0,nq=0;int qb=ply*64;
@@ -281,6 +290,7 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
     bool gc=inChk(s^1);
     if(doFut&&ms>0&&!isCap&&!gc){um(m,ply);ms++;continue;}
     if(!pv&&!chk&&d<=3&&!isCap&&!gc&&ms>=LMPT[d]&&HT[pc*90+t]<=0&&m!=KL0&&m!=KL1){um(m,ply);ms++;continue;}
+    if(!pv&&!chk&&isCap&&!gc&&ms>0&&d<=3&&std::fabs(al)<MV-100&&VALN[cp&7]+60<VALN[pc&7]&&attBy(t,s^1)){um(m,ply);ms++;continue;}
     capf=isCap?1:0;
     double v;
     if(ms==0){v=-ns(d-1,-be,-al,ply+1,true,gc,ext);}
@@ -295,7 +305,7 @@ double ns(int d,double al,double be,int ply,bool nok,bool chk,int ext){
     ms++;
     if(!isCap&&nq<64){QL[qb+nq]=m;nq++;}
     if(v>best){best=v;bm=m;if(v>al){al=v;flag=0;if(al>=be){
-      if(!isCap){int k2=ply*2;if(KL[k2]!=m){KL[k2+1]=KL[k2];KL[k2]=m;}int bon=d*d;HT[pc*90+t]+=bon;if(HT[pc*90+t]>60000)for(int z=0;z<1440;z++)HT[z]>>=1;
+      if(!isCap){int k2=ply*2;if(KL[k2]!=m){KL[k2+1]=KL[k2];KL[k2]=m;}if(pp>=0)CM[pp]=m;int bon=d*d;HT[pc*90+t]+=bon;if(HT[pc*90+t]>60000)for(int z=0;z<1440;z++)HT[z]>>=1;
         for(int z=0;z<nq-1;z++){int qm=QL[qb+z],qf=qm&127,qt=qm>>7,qi=B[qf]*90+qt;HT[qi]-=bon>>1;}}
       if(std::fabs(best)<MV-100)ttStore(h1,h2,d,1,best,bm);
       return best;}}}}
@@ -338,19 +348,20 @@ void ctx(int ply,const Rep*rep){
     if(I.hmv){int hi=-1;for(int i=0;i<n;i++)if(rm[i]==I.hmv){hi=i;hF=true;break;}
       if(hi>0){int m=rm[hi],p=rp[hi];for(int j=hi;j>0;j--){rm[j]=rm[j-1];rs[j]=rs[j-1];rp[j]=rp[j-1];}rm[0]=m;rs[0]=2000000;rp[0]=p;}else if(hi==0)rs[0]=2000000;}
     int bestM=n?rm[0]:0,doneD=0;double bestS=0,prev=(hF?I.hsc:0);
-    int64_t lastIt=0;   // thoi gian do sau hoan tat gan nhat (du doan do sau ke tiep co kip khong)
+    int64_t lastIt=0;int stab=0,lastBM=0;double lastSc=0;   // thoi gian do sau hoan tat gan nhat (du doan do sau ke tiep co kip khong)
     if(n==1){O.bestM=rm[0];O.doneD=0;O.bestS=0;O.nodes=0;O.only=true;return;}
     for(int d=(I.d0>1&&hF?std::max(1,I.d0-3):1);d<=maxD;d++){
       int64_t el=nowMs()-T0;
       if(d>2&&el>CAP*0.85)break;
       // (lay tu ban 9_15) khong bat dau do sau moi neu du doan khong kip: thoi gian da dung + 1.6 x do sau truoc > 90% CAP
       if(PRED&&idx==0&&CAP>=1000&&d>4&&lastIt>0&&el+lastIt*1.6>CAP*0.9)break;
+      if(PRED&&idx==0&&CAP>=1000&&d>=8&&stab>=3&&lastIt>0&&el+lastIt*1.6>CAP*0.6)break;   // nuoc di on dinh 3 do sau lien tiep: khong dap them do sau moi ton qua nua thoi gian
       if(isHelper){int q=(idx-1)%20;if(((d+SKP[q])/SKS[q])%2)continue;}
       int64_t itT=nowMs();
       double al=-INF,be=INF;
       if(d>=5){al=prev-35;be=prev+35;}
-      bool finished=false,okPart=false;double itBest=-INF;int itBM=0;
-      for(int att2=0;att2<4;att2++){
+      bool finished=false,okPart=false;double itBest=-INF;int itBM=0;double dl=35;
+      for(int att2=0;att2<7;att2++){
         double a=al;itBest=-INF;itBM=0;bool failHigh=false,firstDone=false;
         for(int i=0;i<n;i++){
           int m=rm[i],t=m>>7,cp=B[t];double pn=rp[i];
@@ -367,11 +378,12 @@ void ctx(int ply,const Rep*rep){
           if(v>itBest+1e-6){itBest=v;itBM=m;}
           if(v>a+1e-6){a=v;if(a>=be){failHigh=true;break;}}}
         if(ABORT){okPart=firstDone&&itBM!=0&&itBest>al;break;}
-        if(itBest<=al&&al>-INF){al=-INF;continue;}
-        if(failHigh||(itBest>=be&&be<INF)){be=INF;continue;}
+        if(itBest<=al&&al>-INF){dl*=2.5;al=(dl>300)?-INF:std::min(al,prev-dl);continue;}
+        if(failHigh||(itBest>=be&&be<INF)){dl*=2.5;be=(dl>300)?INF:std::max(be,prev+dl);continue;}
         finished=true;break;}
       if(ABORT){if(okPart){bestM=itBM;bestS=itBest;}break;}
       if(!finished)break;
+      if(itBM==lastBM&&itBest>lastSc-25)stab++;else stab=0;lastBM=itBM;lastSc=itBest;
       bestM=itBM;bestS=itBest;prev=itBest;doneD=d;lastIt=nowMs()-itT;
       if(idx==0&&g_trace)g_trace(d,itBest,(double)(nowMs()-T0),(double)NC);
       int bi=-1;for(int i=0;i<n;i++)if(rm[i]==itBM){bi=i;break;}
@@ -402,7 +414,7 @@ void ctx(int ply,const Rep*rep){
   double evalRedAtImpl(const char*bd,int ply){setup(bd,true);OPA=std::max(0.0,std::min(1.0,(22-ply)/22.0));OPB=std::max(0.0,std::min(1.0,(20-ply)/20.0));return evalRed();}
   void posInfoImpl(const char*bd,bool red,int32_t*h1,int32_t*h2,int*chk){setup(bd,red);*h1=H1;*h2=H2;*chk=inChk(STM)?1:0;}
   double evalBaseImpl(const char*bd,bool red,int ply,int chk){g_ply=ply;setup(bd,red);setPly();int sv=XON;XON=0;double e=evS(chk<0?inChk(STM):chk!=0);XON=sv;return e;}
-  void clearHeurW(){memset(HT,0,sizeof HT);memset(KL,0,sizeof KL);}
+  void clearHeurW(){memset(HT,0,sizeof HT);memset(KL,0,sizeof KL);memset(CM,0,sizeof CM);}
 };
 
 Worker* W0=nullptr;
