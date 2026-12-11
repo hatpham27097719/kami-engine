@@ -57,6 +57,15 @@ const int QMAXD=12,QRECD=5,QCHKD=6; const double QDELTA=120;
 // ---- trang thai dung chung giua cac luong
 std::atomic<bool> g_stop(false);    // dung tu ben ngoai (Java stop())
 std::atomic<bool> g_hstop(false);   // luong chinh xong => ra lenh dung cac luong phu
+// ---- (v22) noi them thoi gian khi diem tut dot ngot: luong chinh dat g_capBonus (ms) toi da 1 lan moi nuoc di.
+//      Chi search() dung (khong ponder/moveSafe); ve 0 truoc va sau moi search(). Moi luong cong vao tran CAP cua minh.
+std::atomic<int64_t> g_capBonus(0);
+#ifndef KAMI_EXT_DROP
+#define KAMI_EXT_DROP 30.0    // diem tut giua 2 do sau lien tiep (centipawn) de kich hoat
+#endif
+#ifndef KAMI_EXT_FRAC_PCT
+#define KAMI_EXT_FRAC_PCT 50  // muc noi them = 50% cua CAP (toi da CAP x 1.5)
+#endif
 int ND=0; int XON=1,OPEN_ON=1,XS=1; int PRED=1; int8_t CODE[128];
 int age=0;
 int g_threads=1;
@@ -167,7 +176,7 @@ double evalRed(){
   for(int s=0;s<2;s++){int sg=s?-1:1,base=s*16,cnt=PN[s];
     for(int i=0;i<cnt;i++){int f=PL[base+i],t=B[f]&7;
       if(t==1){int mr=mobR(f,s);mob+=sg*mr*TPV(7);mR+=sg*mr;
-        if(XON){int col=f%9;bool any=false,own=false;for(int q=col;q<90;q+=9){int p=B[q];if((p&7)==7){any=true;if((p>>3)==s)own=true;}}x+=sg*(!any?14:(!own?6:0))*TPV(11);if(!any)ro+=sg;else if(!own)rsv+=sg;
+        if(XON){int col=f%9;bool any=false,own=false;for(int q=col;q<90;q+=9){int p=B[q];if((p&7)==7){any=true;if((p>>3)==s)own=true;}}x+=sg*(!any?(((s==0?f/9==9:f/9==0))?10:14):(!own?6:0))*TPV(11);if(!any)ro+=sg;else if(!own)rsv+=sg;
           int rr=f/9;if(s==0?rr<=3:rr>=6){int cc=col;if(cc>=2&&cc<=6){if(s==0)nA0++;else nA1++;}}}}
       else if(t==2){int m=mobN(f,s);mob+=sg*m*TPV(8);mN+=sg*m;
         if(XON){if(m<=1){x-=sg*(m==0?22:12)*TPV(12);if(m==0)n0-=sg;else n1-=sg;}int rr=f/9,cc=f%9;if(s==0?rr<=3:rr>=6){if(cc>=2&&cc<=6){if(s==0)nA0++;else nA1++;}}}}
@@ -208,7 +217,7 @@ bool repChk(int ix,int32_t h1,int32_t h2,bool chk,double&out){
       if(xIn&&!yIn){out=MV-(ix-RN0)-1;return true;}if(yIn&&!xIn){out=-(double)(MV-(ix-RN0));return true;}out=0;return true;}}
   return false;}
 bool isHelper=false;
-inline bool tick(){ if((++NC&1023)==0&&(nowMs()-T0>CAP||g_stop.load(std::memory_order_relaxed)||(isHelper&&g_hstop.load(std::memory_order_relaxed)))){ABORT=true;return true;}return false;}
+inline bool tick(){ if((++NC&1023)==0&&(nowMs()-T0>CAP+g_capBonus.load(std::memory_order_relaxed)||g_stop.load(std::memory_order_relaxed)||(isHelper&&g_hstop.load(std::memory_order_relaxed)))){ABORT=true;return true;}return false;}
 double qs(double al,double be,int ply,int qd,bool chk,int lt){
   if(ABORT)return 0; if(tick())return 0;
   if(ply>=MAXP-2)return evS(chk);
@@ -321,7 +330,7 @@ void ctx(int ply,const Rep*rep){
   void rootInitT(int cap,int64_t t0){setPly();NC=0;T0=t0;CAP=cap;ABORT=false;capf=0;if(!ND)for(int i=0;i<16*90;i++)HT[i]>>=2;memset(KL,0,sizeof KL);repPrep();}
   void rootInit(int cap){if(!ND)age=(age+1)&31;rootInitT(cap,nowMs());}   // dung cho moveSafe (1 luong)
 
-  struct RootIn { const char*bd; bool red; const int*moves; const int*pen; int n,maxD,capMs,d0,hmv; double hsc; int ply; const Rep*rep; int64_t t0; };
+  struct RootIn { const char*bd; bool red; const int*moves; const int*pen; int n,maxD,capMs,d0,hmv; double hsc; int ply; const Rep*rep; int64_t t0; bool ext=false; };
   struct RootOut { int bestM=0,doneD=0; double bestS=0,nodes=0; bool only=false; };
 
   // idx==0: luong chinh; idx>0: luong phu (cung tim goc, bo qua mot so do sau, chi de lam day TT)
@@ -337,13 +346,15 @@ void ctx(int ply,const Rep*rep){
     if(I.hmv){int hi=-1;for(int i=0;i<n;i++)if(rm[i]==I.hmv){hi=i;hF=true;break;}
       if(hi>0){int m=rm[hi],p=rp[hi];for(int j=hi;j>0;j--){rm[j]=rm[j-1];rs[j]=rs[j-1];rp[j]=rp[j-1];}rm[0]=m;rs[0]=2000000;rp[0]=p;}else if(hi==0)rs[0]=2000000;}
     int bestM=n?rm[0]:0,doneD=0;double bestS=0,prev=(hF?I.hsc:0);
+    bool extDone=false;
     int64_t lastIt=0;   // thoi gian do sau hoan tat gan nhat (du doan do sau ke tiep co kip khong)
     if(n==1){O.bestM=rm[0];O.doneD=0;O.bestS=0;O.nodes=0;O.only=true;return;}
     for(int d=(I.d0>1&&hF?std::max(1,I.d0-3):1);d<=maxD;d++){
       int64_t el=nowMs()-T0;
-      if(d>2&&el>CAP*0.85)break;
+      int64_t ecap=CAP+g_capBonus.load(std::memory_order_relaxed);
+      if(d>2&&el>ecap*0.85)break;
       // (lay tu ban 9_15) khong bat dau do sau moi neu du doan khong kip: thoi gian da dung + 1.6 x do sau truoc > 90% CAP
-      if(PRED&&idx==0&&CAP>=1000&&d>4&&lastIt>0&&el+lastIt*1.6>CAP*0.9)break;
+      if(PRED&&idx==0&&CAP>=1000&&d>4&&lastIt>0&&el+lastIt*1.6>ecap*0.9)break;
       if(isHelper){int q=(idx-1)%20;if(((d+SKP[q])/SKS[q])%2)continue;}
       int64_t itT=nowMs();
       double al=-INF,be=INF;
@@ -371,6 +382,8 @@ void ctx(int ply,const Rep*rep){
         finished=true;break;}
       if(ABORT){if(okPart){bestM=itBM;bestS=itBest;}break;}
       if(!finished)break;
+      // (v22) diem tut >= KAMI_EXT_DROP so voi do sau truoc => noi them thoi gian (1 lan / nuoc, chi luong chinh cua search())
+      if(I.ext&&idx==0&&!extDone&&doneD>0&&d>=5&&itBest>-20000&&prev-itBest>=KAMI_EXT_DROP){extDone=true;g_capBonus.store((int64_t)I.capMs*KAMI_EXT_FRAC_PCT/100,std::memory_order_relaxed);}
       bestM=itBM;bestS=itBest;prev=itBest;doneD=d;lastIt=nowMs()-itT;
       if(idx==0&&g_trace)g_trace(d,itBest,(double)(nowMs()-T0),(double)NC);
       int bi=-1;for(int i=0;i<n;i++)if(rm[i]==itBM){bi=i;break;}
@@ -436,16 +449,17 @@ void setTrace(void(*cb)(int,double,double,double)){g_trace=cb;}
 
 struct ActiveGuard{ActiveGuard(){g_active++;}~ActiveGuard(){g_active--;}};
 Result search(const char*bd,bool red,const int*moves,const int*pen,int n,int maxD,int capMs,int d0,int hmv,double hsc,int ply,const Rep*rep){
-  ActiveGuard ag;g_stop.store(false);g_hstop.store(false);
+  ActiveGuard ag;g_stop.store(false);g_hstop.store(false);g_capBonus.store(0);
   if(!ND)age=(age+1)&31;                    // tang truoc khi tao luong => cac luong chi doc
   int T=n<2?1:g_threads;
-  Worker::RootIn I{bd,red,moves,pen,n,maxD,capMs,d0,hmv,hsc,ply,rep,nowMs()};
+  Worker::RootIn I{bd,red,moves,pen,n,maxD,capMs,d0,hmv,hsc,ply,rep,nowMs(),true};
   std::vector<Worker::RootOut> outs(T);
   std::vector<std::thread> th;
   for(int h=1;h<T;h++){Worker*w=getHW(h-1);Worker::RootOut*o=&outs[h];try{th.emplace_back([w,&I,h,o]{w->runRoot(I,h,*o);});}catch(...){break;}}
   W().runRoot(I,0,outs[0]);
   g_hstop.store(true);
   for(size_t i=0;i<th.size();i++)th[i].join();
+  g_capBonus.store(0);
   Worker::RootOut best=outs[0];double nodes=outs[0].nodes;
   for(int h=1;h<T;h++){nodes+=outs[h].nodes;if(outs[h].bestM&&outs[h].doneD>best.doneD)best=outs[h];}
   return Result{best.bestM,best.doneD,best.bestS,nodes,best.only};}
