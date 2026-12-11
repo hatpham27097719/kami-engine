@@ -28,6 +28,9 @@ int main(int argc,char**argv){
   if(argc<6){fprintf(stderr,"dung: tgame so_van ms seed pA pB\n");return 2;}
   int games=atoi(argv[1]),cap=atoi(argv[2]),seed=atoi(argv[3]),rnd=6;
   E_kamiA::init(argv[4]);E_kamiB::init(argv[5]);
+#ifdef KAMI_HAVE_NNUE
+  if(const char*kn=getenv("KNN")){if(!kamiB::nnueLoadFile(kn)||!kamiB::nnueEnable(true)){fprintf(stderr,"khong nap duoc mang NN\n");return 3;}}
+#endif
   std::mt19937 rng(seed);int W=0,D=0,L=0;string opB;bool opRed=true;
   for(int g=0;g<games;g++){
     if(g%2==0){opB=START;bool red=true;int mv[200];for(int k=0;k<rnd;k++){int n=E_kamiA::legal(opB.c_str(),red,mv);if(!n)break;apply(opB,mv[rng()%n]);red=!red;}opRed=red;}

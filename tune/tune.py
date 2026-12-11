@@ -26,7 +26,7 @@ def build(src_a=None, src_b=None):
     def sh(cmd): subprocess.check_call(cmd, cwd=HERE)
     sh(["g++"] + flags + ["-c", "-Dkami=kamiA", "-I", "a", "a/engine.cpp", "-o", "a.o"])
     sh(["g++"] + flags + ["-c", "-Dkami=kamiB", "-I", "b", "b/engine.cpp", "-o", "b.o"])
-    sh(["g++", "-O3", "-std=c++17", "-pthread", "-DKAMI_TUNE", "tgame.cpp", "a.o", "b.o", "-o", "tgame"])
+    sh(["g++", "-O3", "-std=c++17", "-pthread", "-DKAMI_TUNE"] + (["-DKAMI_HAVE_NNUE"] if os.environ.get("KNN") else []) + ["tgame.cpp", "a.o", "b.o", "-o", "tgame"])
     print("bien dich xong")
 
 def wfile(path, th): open(path, "w").write(" ".join("%.6f" % x for x in th))
