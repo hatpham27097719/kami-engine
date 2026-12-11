@@ -34,6 +34,9 @@ JNIEXPORT void JNICALL Java_kami_engine_KamiEngine_nClearHeur(JNIEnv*,jclass){ s
 JNIEXPORT void JNICALL Java_kami_engine_KamiEngine_nStop(JNIEnv*,jclass){ stop(); }
 JNIEXPORT jboolean JNICALL Java_kami_engine_KamiEngine_nSetHashMB(JNIEnv*,jclass,jint mb){ std::lock_guard<std::mutex> l(g_mu); return setHashMB(mb)?JNI_TRUE:JNI_FALSE; }
 JNIEXPORT void JNICALL Java_kami_engine_KamiEngine_nSetPredict(JNIEnv*,jclass,jint on){ std::lock_guard<std::mutex> l(g_mu); setPredict(on); }
+JNIEXPORT jboolean JNICALL Java_kami_engine_KamiEngine_nNnueLoad(JNIEnv*e,jclass,jstring path){ if(!path)return JNI_FALSE; const char*c=e->GetStringUTFChars(path,nullptr); if(!c)return JNI_FALSE; std::lock_guard<std::mutex> l(g_mu); bool ok=nnueLoadFile(c); e->ReleaseStringUTFChars(path,c); return ok?JNI_TRUE:JNI_FALSE; }
+JNIEXPORT jboolean JNICALL Java_kami_engine_KamiEngine_nNnueEnable(JNIEnv*,jclass,jboolean on){ std::lock_guard<std::mutex> l(g_mu); return nnueEnable(on==JNI_TRUE)?JNI_TRUE:JNI_FALSE; }
+JNIEXPORT jboolean JNICALL Java_kami_engine_KamiEngine_nNnueActive(JNIEnv*,jclass){ return nnueActive()?JNI_TRUE:JNI_FALSE; }
 JNIEXPORT void JNICALL Java_kami_engine_KamiEngine_nSetThreads(JNIEnv*,jclass,jint n){ std::lock_guard<std::mutex> l(g_mu); setThreads(n); }
 
 // tra ve {mv, depth, score, nodes, only(0/1), ponderMv, ms}; null neu tham so sai

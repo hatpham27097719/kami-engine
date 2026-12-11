@@ -39,4 +39,10 @@ int tuneCount();
 double evalRedUtil(const char* b90, int ply);   // nhu evalRedAt nhung dung worker + khoa rieng: goi duoc luc dang tim kiem
 void   posInfo(const char* b90, bool red, int32_t* h1, int32_t* h2, int* chk); // hash + ben di dang bi chieu
 double evalBase(const char* b90, bool red, int ply, int chk);
+// NNUE: nap mang (file KNN1 do train.py xuat) roi bat; tat => dung ham danh gia viet tay
+bool   nnueLoadMem(const void* data, int len);
+bool   nnueLoadFile(const char* path);
+bool   nnueEnable(bool on);       // false neu chua nap mang. Goi khi KHONG dang tim kiem
+bool   nnueActive();
+double nnueEvalStm(const char* b90, bool red);   // diem goc ben di (thu nghiem)
 }

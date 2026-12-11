@@ -1,4 +1,4 @@
-# kami-engine-v21 – engine Cờ Tướng Kami (C++ thuần) + công cụ chỉnh trọng số
+# kami-engine-v22 – engine Cờ Tướng Kami (C++ thuần) + công cụ chỉnh trọng số
 
 App Kami **v21** chỉ dùng engine C++ (`libkamiengine.so` + `kami/engine/KamiEngine.java`), **không còn engine JS dự phòng**.
 Nếu `.so` không nạp được, app báo "chưa nạp engine C++" và chỉ đi nước ăn quân đơn giản, nên luôn kiểm tra `.so` có trong app.
@@ -48,3 +48,16 @@ Cần `g++` và Python 3. 21 hệ số (tên trong `tune.py`, biến `NAMES`), m
 - `KamiEngine.VERSION = "v21"`; API Java không đổi so với 9.17 (đã có `evalRed`).
 - Kiểm thử host: `kami_test` (perft), `kami_mt` (đa luồng), `kami_bench`. CI chạy perft luôn; phần so khớp với JS chỉ chạy khi chưa có `tuned_params.h`.
 - Engine tune nhận hệ số tại thời điểm chạy (`KAMI_TUNE`); khi build `.so` có `tuned_params.h`, hệ số được "nướng" vào lúc khởi động.
+
+---
+## v22: NNUE (đánh giá bằng mạng nơ-ron, tuỳ chọn) – làm hoàn toàn trên điện thoại
+Mặc định **tắt** → engine chạy y như v21 (có B: kéo dài thời gian khi điểm tụt, và A: PST xe). NNUE chỉ bật khi app gọi `KamiEngine.enableNnue(đường_dẫn_kami.nnue)`.
+
+Thêm mới: `datagen.cpp` (tự đấu sinh dữ liệu), `train.py` (huấn luyện, numpy), `test_nn.cpp` (kiểm NN khớp numpy), workflow `nnue.yml`, `match.yml` có thêm ô `nnue`, 3 hàm JNI + 3 hàm Java (`enableNnue`, `disableNnue`, `nnueActive`). `match/base` = engine v22 không NN, `match/cand` = engine có NN.
+
+### Chạy 1 lần (mọi thứ trên GitHub)
+1. Upload toàn bộ nội dung thư mục này lên repo (xem HUONG-DAN-V22.md để thao tác bằng điện thoại, nhớ tạo tay `.github/workflows/nnue.yml` nếu upload không nhận thư mục ẩn).
+2. Actions → **NNUE sinh du lieu - huan luyen - thu dau** → Run workflow (mặc định 300 phút sinh dữ liệu, H=128, 30 epoch, 200 ván thử).
+3. Chờ ~12 giờ. Tải artifact **kami-nnue**: `kami.nnue`, `train.log`, `ket-qua-dau.txt`.
+4. Đọc `ket-qua-dau.txt`: dòng `Elo(cand - base) = +X (sai so ~ ±Y)`. Chỉ dùng nếu X dương và > 2×Y (khuyên: chạy lại `match.yml` 400 ván, ô `nnue` = tên file đã upload vào `tune/`).
+5. Dùng trong app: copy `kami.nnue` vào thư mục files của app, sau khi `KamiEngine.init` gọi `KamiEngine.enableNnue(path)`; build `.so` mới bằng `build-so` (đã có 21 hàm JNI, kiểm ≥18 vẫn qua) và dùng JS index-v22 (watchdog mới).
