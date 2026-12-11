@@ -108,6 +108,10 @@ public final class KamiEngine {
     /** Goi y mac dinh theo so nhan cua may. */
     public static int defaultThreads() { return Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() - 1)); }
     public static void clearHash() { if (ok) nTtClear(); }
+    /** Nap mang NNUE (file kami.nnue do train.py xuat) va bat; tra ve true neu da bat. Khong goi khi dang tim kiem. Neu that bai engine van dung ham danh gia viet tay. */
+    public static boolean enableNnue(String path) { return ok && nNnueLoad(path) && nNnueEnable(true); }
+    public static void disableNnue() { if (ok) nNnueEnable(false); }
+    public static boolean nnueActive() { return ok && nNnueActive(); }
     public static void clearHeuristics() { if (ok) nClearHeur(); }
     /** nd: 1 = che do ponder/khong lao hoa lich su; x, open, xs: bat/tat thanh phan danh gia (-1 = giu nguyen). */
     public static void setFlags(int nd, int x, int open, int xs) { if (ok) nSetFlags(nd, x, open, xs); }
@@ -326,6 +330,9 @@ public final class KamiEngine {
 
     private static native double[] nSearchW(int wid, String board, boolean red, int[] moves, int maxD, int capMs, int ply);
     private static native void nResetStop();
+    private static native boolean nNnueLoad(String path);
+    private static native boolean nNnueEnable(boolean on);
+    private static native boolean nNnueActive();
     private static native long[] nPosInfo(String board, boolean red);
     private static native void nInit();
     private static native void nSetFlags(int nd, int x, int open, int xs);
