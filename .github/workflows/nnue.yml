@@ -1,0 +1,72 @@
+name: NNUE sinh du lieu - huan luyen - thu dau
+# Chay 1 lan: 8 job sinh du lieu song song -> huan luyen -> dau thu voi ban tay. Ket qua: artifact "kami-nnue" (kami.nnue, train.log, ket-qua-dau.txt)
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: {description: "So phut moi job sinh du lieu (toi da 320)", default: "300"}
+      hidden: {description: "Kich thuoc lop an (64 nhanh, 128 manh hon)", default: "128"}
+      epochs: {description: "So epoch huan luyen", default: "30"}
+      games: {description: "So van dau thu cuoi", default: "200"}
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        seed: [101, 102, 103, 104, 105, 106, 107, 108]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bien dich
+        run: g++ -O3 -ffp-contract=off -std=c++17 -pthread datagen.cpp engine.cpp -o datagen
+      - name: Sinh du lieu
+        run: timeout "${{ github.event.inputs.minutes }}m" ./datagen 100000 60 8 ${{ matrix.seed }} d${{ matrix.seed }}.bin 10 || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data-${{ matrix.seed }}
+          path: d${{ matrix.seed }}.bin
+  train:
+    needs: gen
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: data-*
+          path: data
+          merge-multiple: true
+      - run: pip install numpy scipy
+      - run: ls -l data
+      - name: Huan luyen
+        run: python3 train.py --data data/*.bin --out kami.nnue --hidden "${{ github.event.inputs.hidden }}" --epochs "${{ github.event.inputs.epochs }}" --val 0.02 2>&1 | tee train.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kami-nnue
+          path: |
+            kami.nnue
+            train.log
+  test:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kami-nnue
+          path: nn
+      - name: Dau thu NNUE (cand) vs ban tay (base)
+        working-directory: tune
+        env:
+          KNN: ${{ github.workspace }}/nn/kami.nnue
+        run: |
+          python3 tune.py enginematch --games "${{ github.event.inputs.games }}" --ms 100 --weights params_start.json
+          cat match_result.txt | tee -a $GITHUB_STEP_SUMMARY
+          cp match_result.txt ../nn/ket-qua-dau.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kami-nnue
+          path: nn/
+          overwrite: true
