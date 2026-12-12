@@ -50,6 +50,10 @@ inline int32_t i32(double v){ return (int32_t)v; }   // = JS ToInt32 cho gia tri
 inline uint32_t U(int32_t x){return (uint32_t)x;}
 const int ECS=1<<17,ECM=ECS-1;
 const double LZM=200;
+#ifndef NNLZ_V
+#define NNLZ_V 500
+#endif
+const double NNLZ=NNLZ_V;
 const int FUTM[4]={0,80,150,220},LMPT[4]={0,10,16,24};
 const int QMAXD=12,QRECD=5,QCHKD=6; const double QDELTA=120;
 #define SELSORT(o,n,i) {int bi=i,bs=SCS[o+i];for(int j=i+1;j<n;j++)if(SCS[o+j]>bs){bs=SCS[o+j];bi=j;} \
@@ -230,7 +234,7 @@ void ecClear(){memset(EC1,0,sizeof EC1);memset(EC2,0,sizeof EC2);}
 double evC(){int i=H1&ECM;if(EC1[i]==H1&&EC2[i]==H2&&H2!=0)return ECV[i];double v=evalRed();EC1[i]=H1;EC2[i]=H2;ECV[i]=v;return v;}
 double evS(bool chk){double e=XON?evC():evalRed();if(STM==0){if(chk)e-=80;return e;}if(chk)e+=80;return -e;}
 double fastS(){double tt=att>=12?1:att/12.0,e=mat+matD*tt;return STM==0?e:-e;}
-double evL(double al,double be){if(nnW)return evS(false);if(OPA==0&&OPB==0){double tt=att>=12?1:att/12.0,e=mat+matD*tt,s0=STM==0?e:-e;if(s0-LZM>=be||s0+LZM<=al)return s0;}return evS(false);}
+double evL(double al,double be){if(nnW){if(NNLZ>0){double s0=STM==0?mat:-mat;if(s0-NNLZ>=be||s0+NNLZ<=al)return s0;}return evS(false);}if(OPA==0&&OPB==0){double tt=att>=12?1:att/12.0,e=mat+matD*tt,s0=STM==0?e:-e;if(s0-LZM>=be||s0+LZM<=al)return s0;}return evS(false);}
 int64_t NC=0,T0=0,CAP=5000; bool ABORT=false; int capf=0,RN0=0; bool REPON=false;
 int32_t RCL[1200];
 // rep arrays (copy of caller's)
