@@ -1,11 +1,15 @@
 name: NNUE sinh du lieu - huan luyen - thu dau
-# Chay 1 lan: 8 job sinh du lieu song song -> huan luyen -> dau thu voi ban tay. Ket qua: artifact "kami-nnue" (kami.nnue, train.log, ket-qua-dau.txt)
+# Vong 1: de trong "net". Vong 2+: net = ten file mang vong truoc (nam trong thu muc tune), round = 2, 3, ...
 on:
   workflow_dispatch:
     inputs:
+      net: {description: "File mang dung de sinh du lieu, VD tune/r1.nnue. De trong = engine tay (vong 1)", default: ""}
+      round: {description: "So vong (1,2,3...) - doi hat giong ngau nhien moi vong", default: "1"}
+      init: {description: "true = huan luyen tiep tu mang trong 'net' (vong 2+); false = tu dau", default: "false"}
+      lr: {description: "Toc do hoc (tu dau 0.002; huan luyen tiep 0.001)", default: "0.002"}
       minutes: {description: "So phut moi job sinh du lieu (toi da 320)", default: "300"}
-      hidden: {description: "Kich thuoc lop an (64 nhanh, 128 manh hon)", default: "128"}
-      epochs: {description: "So epoch huan luyen", default: "30"}
+      hidden: {description: "Lop an (chi khi huan luyen tu dau)", default: "128"}
+      epochs: {description: "So epoch", default: "30"}
       games: {description: "So van dau thu cuoi", default: "200"}
 jobs:
   gen:
@@ -14,22 +18,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        seed: [101, 102, 103, 104, 105, 106, 107, 108]
+        i: [1, 2, 3, 4, 5, 6, 7, 8]
+    env:
+      NET: ${{ github.event.inputs.net }}
+      ROUND: ${{ github.event.inputs.round }}
+      MINUTES: ${{ github.event.inputs.minutes }}
     steps:
       - uses: actions/checkout@v4
       - name: Bien dich
         run: g++ -O3 -ffp-contract=off -std=c++17 -pthread datagen.cpp engine.cpp -o datagen
       - name: Sinh du lieu
-        run: timeout "${{ github.event.inputs.minutes }}m" ./datagen 100000 60 8 ${{ matrix.seed }} d${{ matrix.seed }}.bin 10 || true
+        run: |
+          SEED=$(( ROUND * 100 + ${{ matrix.i }} ))
+          if [ -n "$NET" ]; then test -f "$NET" || { echo "Khong thay file mang $NET trong repo"; exit 1; }; fi
+          timeout "${MINUTES}m" ./datagen 100000 60 8 $SEED d${{ matrix.i }}.bin 10 "$NET" || true
+          ls -l d${{ matrix.i }}.bin
       - uses: actions/upload-artifact@v4
         with:
-          name: data-${{ matrix.seed }}
-          path: d${{ matrix.seed }}.bin
+          name: data-${{ matrix.i }}
+          path: d${{ matrix.i }}.bin
   train:
     needs: gen
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
+    env:
+      NET: ${{ github.event.inputs.net }}
+      INIT: ${{ github.event.inputs.init }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -40,7 +55,10 @@ jobs:
       - run: pip install numpy scipy
       - run: ls -l data
       - name: Huan luyen
-        run: python3 train.py --data data/*.bin --out kami.nnue --hidden "${{ github.event.inputs.hidden }}" --epochs "${{ github.event.inputs.epochs }}" --val 0.02 2>&1 | tee train.log
+        run: |
+          EXTRA=""
+          if [ "$INIT" = "true" ] && [ -n "$NET" ]; then EXTRA="--init $NET"; fi
+          python3 train.py --data data/*.bin --out kami.nnue --hidden "${{ github.event.inputs.hidden }}" --epochs "${{ github.event.inputs.epochs }}" --lr "${{ github.event.inputs.lr }}" --val 0.02 $EXTRA 2>&1 | tee train.log
       - uses: actions/upload-artifact@v4
         with:
           name: kami-nnue
