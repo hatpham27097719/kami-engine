@@ -1,5 +1,5 @@
 // datagen: tu dau engine voi chinh no, ghi (the co, ben di, diem tim kiem, ket qua) de huan luyen NNUE.
-// dung: datagen <so_van> <ms_moi_nuoc> <do_sau_toi_da> <seed> <file_ra> [so_nuoc_ngau_nhien_dau_van=8]
+// dung: datagen <so_van> <ms_moi_nuoc> <do_sau_toi_da> <seed> <file_ra> [so_nuoc_ngau_nhien_dau_van=8] [file_nnue]
 // Moi ban ghi 94 byte: board[90] (ky tu RNBAKCP rnbakcp '.'), stm(0 do/1 den), res(-1/0/1 tu goc stm), score(int16, goc stm, centipawn cua engine)
 #include "engine.h"
 #include <cstdio>
@@ -20,6 +20,7 @@ int main(int argc,char**argv){
   if(argc<6){fprintf(stderr,"dung: datagen so_van ms depth seed out [rnd=8]\n");return 2;}
   int games=atoi(argv[1]),cap=atoi(argv[2]),maxD=atoi(argv[3]),seed=atoi(argv[4]);const char*out=argv[5];int rndMax=argc>6?atoi(argv[6]):8;
   kami::init();kami::setThreads(1);kami::setHashMB(32);
+  if(argc>7&&argv[7][0]){if(!kami::nnueLoadFile(argv[7])||!kami::nnueEnable(true)){fprintf(stderr,"khong nap duoc mang %s\n",argv[7]);return 3;}fprintf(stderr,"dung mang NNUE: %s\n",argv[7]);}
   std::mt19937 rng(seed);FILE*fo=fopen(out,"ab");if(!fo){perror("out");return 1;}
   long total=0;int W=0,D=0,L=0;
   for(int g=0;g<games;g++){
