@@ -19,7 +19,7 @@ def build(src_a=None, src_b=None):
     src = {"a": src_a or ENG, "b": src_b or ENG}      # a = ben A (mac dinh engine goc), b = ben B
     for d in ("a", "b"):
         os.makedirs(os.path.join(HERE, d), exist_ok=True)
-        for f in ("engine.cpp", "engine.h", "tables.inc", "nnue.inc"):      # nnue.inc chi co tu v23 (ban match/ cu khong co)
+        for f in ("engine.cpp", "engine.h", "tables.inc", "nnue.inc"):      # nnue.inc chi co tu v22-nnue (ban match/ cu khong co)
             if f == "nnue.inc" and not os.path.exists(os.path.join(src[d], f)): continue
             shutil.copy(os.path.join(src[d], f), os.path.join(HERE, d, f))
     with open(os.path.join(HERE, "b", "engine.h"), "a") as f: f.write("\n// b\n")   # trinh bien coi 2 file giong het la 1
