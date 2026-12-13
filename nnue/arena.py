@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""So sanh 2 mang NNUE (hoac HCE) bang cach cho dau truc tiep.   "-" = ham danh gia tay cu (HCE).
+"""So sanh 2 mang NNUE (hoac HCE) bang cach cho dau truc tiep.   "-" = ham danh gia tay cu (HCE); "file.bin,lz=N" dat bien do lazy eval (0 = tat, mac dinh 250).
   python3 nnue/arena.py --a - --b nnue.bin --games 200 --ms 200
 In "Elo(B - A)" va sai so. Dung chung ma nguon engine.cpp cua repo (khong nhung mang nao: mang chi nap tu file)."""
 import argparse, math, os, shutil, subprocess, sys
@@ -39,7 +39,10 @@ if __name__ == "__main__":
     p.add_argument("--games", type=int, default=100); p.add_argument("--ms", type=int, default=200)
     p.add_argument("--seed", type=int, default=777); p.add_argument("--out", default="")
     a = p.parse_args()
-    na = a.a if a.a == "-" else os.path.abspath(a.a); nb = a.b if a.b == "-" else os.path.abspath(a.b)
+    def norm(sp):       # "-" | "file.bin" | "file.bin,lz=250"
+        f, *rest = sp.split(",")
+        return sp if f == "-" else ",".join([os.path.abspath(f)] + rest)
+    na, nb = norm(a.a), norm(a.b)
     build()
     workers = max(1, os.cpu_count() or 1)
     per = max(2, 2 * math.ceil(a.games / (2 * workers)))
@@ -48,6 +51,6 @@ if __name__ == "__main__":
     w, d, l = (sum(x[i] for x in r) for i in range(3))
     sb, elo, se = report(w, d, l)
     msg = "A (%s) %d - hoa %d - B (%s) %d | diem B %.3f => Elo(B - A) = %+.0f (sai so ~ +-%.0f)  [%d van, %d ms/nuoc]" % (
-        os.path.basename(na), w, d, os.path.basename(nb), l, sb, elo, se, w + d + l, a.ms)
+        os.path.basename(na.split(",")[0]) + (("," + ",".join(na.split(",")[1:])) if "," in na else ""), w, d, os.path.basename(nb.split(",")[0]) + (("," + ",".join(nb.split(",")[1:])) if "," in nb else ""), l, sb, elo, se, w + d + l, a.ms)
     print(msg)
     if a.out: open(a.out, "w").write(msg + "\n")

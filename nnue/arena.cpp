@@ -1,4 +1,4 @@
-// arena: engine A dau engine B, cung 1 ma nguon; moi ben dung HCE ("-") hoac mot file mang NNUE.
+// arena: engine A dau engine B, cung 1 ma nguon; moi ben: "-" (HCE) hoac "file.bin[,lz=N]" (mang NNUE; lz = bien do lazy eval, 0 = tat).
 // dung: arena <so_van> <ms_moi_nuoc> <seed> <netA|-> <netB|->   -> in dong cuoi "RES thang hoa thua" (goc nhin A)
 #define kami kamiA
 #include "a/engine.h"
@@ -17,7 +17,7 @@ using std::string; using std::vector;
 static const char* START="rnbakabnr..........c.....c.p.p.p.p.p..................P.P.P.P.P.C.....C..........RNBAKABNR";
 #define MAKE(NSN) \
 struct E_##NSN { \
-  static void init(const char*pf){NSN::init();NSN::setThreads(1);NSN::setHashMB(32);if(!strcmp(pf,"-"))NSN::nnueEnable(false);else if(!NSN::nnueLoadFile(pf)){fprintf(stderr,"khong nap duoc mang %s\n",pf);exit(3);}} \
+  static void init(const char*pf){NSN::init();NSN::setThreads(1);NSN::setHashMB(32);std::string sp=pf;std::string fl=sp.substr(0,sp.find(','));if(fl=="-")NSN::nnueEnable(false);else if(!NSN::nnueLoadFile(fl.c_str())){fprintf(stderr,"khong nap duoc mang %s\n",fl.c_str());exit(3);}size_t z=sp.find("lz=");if(z!=std::string::npos)NSN::nnueSetLazy(atoi(sp.c_str()+z+3));} \
   static void newGame(){NSN::ttClear();NSN::clearHeur();} \
   static int legal(const char*b,bool r,int*o){return NSN::legalMoves(b,r,o);} \
   static void info(const char*b,bool r,int32_t*h1,int32_t*h2,int*c){NSN::posInfo(b,r,h1,h2,c);} \
