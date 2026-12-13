@@ -18,6 +18,20 @@
 #include "nnue_neon_shim.h"        // chi de kiem thu logic NEON tren x86 (xem nnue/nnue_neon_shim.h)
 #define KAMI_NN_NEON 1
 #endif
+#if defined(KAMI_NN_NEON) && ((defined(__aarch64__) && !defined(KAMI_NN_NO_DOT)) || (defined(KAMI_NN_NEON_SHIM) && defined(NN_SHIM_A64)))
+#define KAMI_NN_DOT 1              // UDOT: chi aarch64 (hoac gia lap tren x86 de kiem thu)
+#if !defined(KAMI_NN_NEON_SHIM)
+#include <sys/auxv.h>
+#if defined(__has_include)
+#if __has_include(<asm/hwcap.h>)
+#include <asm/hwcap.h>
+#endif
+#endif
+#ifndef HWCAP_ASIMDDP
+#define HWCAP_ASIMDDP (1UL<<20)
+#endif
+#endif
+#endif
 #if defined(__has_include)
 #if __has_include("nnue_blob.h")
 #include "nnue_blob.h"     // mang nhung san (tao boi nnue/bin2h.py tu nnue.bin)
@@ -467,6 +481,9 @@ static bool nnueSwap(NNet*nn){
   NNet*old=NN;NN=nn;NN_ON=true;
 #ifdef KAMI_NN_NEON
   NN_SIMD=true;if(!nnSimdCheck())NN_SIMD=false;   // an toan: NEON lech scalar => dung scalar
+#ifdef KAMI_NN_DOT
+  NN_DOT=NN_SIMD&&nnHasDot()&&nnDotCheck();       // UDOT chi khi CPU bao co dotprod VA khop scalar
+#endif
 #endif
   if(old){free(old->ftw);free(old->w1t);free(old->w1u);delete old;}
   ttWipe();age=0;forAll([](Worker&w){w.ecClear();});return true;}
@@ -494,6 +511,17 @@ bool nnueSimd(){
   return NN_SIMD;
 #else
   return false;
+#endif
+}
+int nnueSimdLevel(){   // 0 = scalar, 1 = NEON, 2 = NEON + UDOT (dotprod)
+#ifdef KAMI_NN_NEON
+  if(!NN_SIMD)return 0;
+#ifdef KAMI_NN_DOT
+  if(NN_DOT)return 2;
+#endif
+  return 1;
+#else
+  return 0;
 #endif
 }
 int  nnueHidden(){return NN_H;}

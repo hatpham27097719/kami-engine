@@ -13,7 +13,7 @@ const int NN_IN=1260, NN_H=KAMI_NN_H, NN_L1=32, NN_QA=255, NN_QB=64;
 #endif
 const int NN_CLAMP=4000;                       // gioi han diem mang (cp), doi xung
 static_assert(NN_QB==64,"nnEval dung >>6");
-static_assert(NN_H%16==0,"NN_H phai chia het cho 16");
+static_assert(NN_H%32==0,"NN_H phai chia het cho 32");
 struct NNet{
   int32_t outScale=400;
   int16_t ftb[NN_H]; int32_t b1[NN_L1]; int16_t w2[NN_L1]; int32_t b2=0;
@@ -87,6 +87,48 @@ inline void nnL1Neon(const uint8_t*a,int32_t*s){
       c0=vpadalq_u16(c0,vmull_u8(vget_low_u8(av),vget_low_u8(wv)));
       c1=vpadalq_u16(c1,vmull_u8(vget_high_u8(av),vget_high_u8(wv)));}
     s[j]=NN->b1[j]+(nnHsumU(vaddq_u32(c0,c1))-off);}}
+#ifdef KAMI_NN_DOT
+// UDOT (dotprod, armv8.2): moi lenh nhan-cong 16 cap u8*u8. Dung asm vi header NDK cu co the khong khai bao vdotq_u32.
+inline uint32x4_t nnUdot(uint32x4_t acc,uint8x16_t a,uint8x16_t b){
+#ifdef KAMI_NN_NEON_SHIM
+  for(int i=0;i<4;i++)acc.v[i]+=(uint32_t)a.v[4*i]*b.v[4*i]+(uint32_t)a.v[4*i+1]*b.v[4*i+1]+(uint32_t)a.v[4*i+2]*b.v[4*i+2]+(uint32_t)a.v[4*i+3]*b.v[4*i+3];
+#ifdef NN_SHIM_BREAK_DOT
+  acc.v[1]^=1;
+#endif
+  return acc;
+#else
+  __asm__(".arch_extension dotprod\n\tudot %0.4s, %1.16b, %2.16b" : "+w"(acc) : "w"(a),"w"(b));
+  return acc;
+#endif
+}
+inline bool nnHasDot(){
+#ifdef KAMI_NN_NEON_SHIM
+  return true;
+#else
+  return (getauxval(AT_HWCAP)&HWCAP_ASIMDDP)!=0;
+#endif
+}
+bool NN_DOT=false;   // dung UDOT: CPU co dotprod va nhanh nay da khop scalar luc nap mang
+inline void nnL1Dot(const uint8_t*a,int32_t*s){
+  uint32x4_t sa=vdupq_n_u32(0);const uint8x16_t one=vdupq_n_u8(1);
+  for(int i=0;i<2*NN_H;i+=16)sa=nnUdot(sa,vld1q_u8(a+i),one);
+  const int off=128*nnHsumU(sa);                    // sum(a*(w+128)) - 128*sum(a) = sum(a*w)
+  for(int j=0;j<NN_L1;j++){
+    const uint8_t*w=NN->w1u+(size_t)j*2*NN_H;
+    uint32x4_t c0=vdupq_n_u32(0),c1=c0,c2=c0,c3=c0;
+    for(int i=0;i<2*NN_H;i+=64){
+      c0=nnUdot(c0,vld1q_u8(a+i),vld1q_u8(w+i));
+      c1=nnUdot(c1,vld1q_u8(a+i+16),vld1q_u8(w+i+16));
+      c2=nnUdot(c2,vld1q_u8(a+i+32),vld1q_u8(w+i+32));
+      c3=nnUdot(c3,vld1q_u8(a+i+48),vld1q_u8(w+i+48));}
+    s[j]=NN->b1[j]+(nnHsumU(vaddq_u32(vaddq_u32(c0,c1),vaddq_u32(c2,c3)))-off);}}
+inline bool nnDotCheck(){
+  unsigned x=88172645u;uint8_t a[2*NN_H];int32_t s1[NN_L1],s2[NN_L1];
+  for(int t=0;t<48;t++){
+    for(int i=0;i<2*NN_H;i++){x^=x<<13;x^=x>>17;x^=x<<5;int v=(int)(x%700)-200;a[i]=(uint8_t)(v<0?0:(v>255?255:v));}
+    nnL1Scalar(a,s1);nnL1Dot(a,s2);if(memcmp(s1,s2,sizeof s1)!=0)return false;}
+  return true;}
+#endif
 // so nhanh NEON voi scalar tren du lieu gia (goi sau khi NN da duoc gan); sai => NN_SIMD=false
 inline bool nnSimdCheck(){
   unsigned x=2463534242u;int16_t as[NN_H],ao[NN_H];uint8_t a1[2*NN_H],a2[2*NN_H];int32_t s1[NN_L1],s2[NN_L1];
@@ -102,7 +144,11 @@ inline double nnEvalRed(const int16_t(*acc)[NN_H],int stm){
   const int16_t*as=acc[stm],*ao=acc[stm^1];
   int32_t s[NN_L1];
 #ifdef KAMI_NN_NEON
-  if(NN_SIMD){nnConvNeon(as,ao,a);nnL1Neon(a,s);}
+  if(NN_SIMD){nnConvNeon(as,ao,a);
+#ifdef KAMI_NN_DOT
+    if(NN_DOT)nnL1Dot(a,s);else
+#endif
+    nnL1Neon(a,s);}
   else
 #endif
   {nnConvScalar(as,ao,a);nnL1Scalar(a,s);}
