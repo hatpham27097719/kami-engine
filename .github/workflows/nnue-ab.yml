@@ -7,7 +7,8 @@ on:
       a:     {description: "Cau hinh A", default: "-"}
       b:     {description: "Cau hinh B", default: "nnue.bin"}
       games: {description: "So van", default: "300"}
-      ms:    {description: "ms moi nuoc", default: "200"}
+      ms:    {description: "ms moi nuoc (cua B)", default: "200"}
+      a_time: {description: "Thoi gian cua A theo % so voi B (100 = bang nhau; 140 = A duoc them 40%)", default: "100"}
 jobs:
   ab:
     runs-on: ubuntu-latest
@@ -23,6 +24,7 @@ jobs:
           B: ${{ github.event.inputs.b }}
           GAMES: ${{ github.event.inputs.games }}
           MS: ${{ github.event.inputs.ms }}
+          ATIME: ${{ github.event.inputs.a_time }}
         run: |
-          python3 nnue/arena.py --a "$A" --b "$B" --games "$GAMES" --ms "$MS" --out ab_result.txt
+          python3 nnue/arena.py --a "$A" --b "$B" --games "$GAMES" --ms "$MS" --a-time "$ATIME" --out ab_result.txt
           cat ab_result.txt >> $GITHUB_STEP_SUMMARY
