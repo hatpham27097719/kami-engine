@@ -1,4 +1,3 @@
-#include <cstdio>
 #include "engine.h"
 #include <atomic>
 #include <chrono>
@@ -11,6 +10,13 @@
 #include <mutex>
 #include <cstdlib>
 #include "tables.inc"
+#include <cstdio>
+#if defined(__has_include)
+#if __has_include("nnue_blob.h")
+#include "nnue_blob.h"     // mang nhung san (tao boi nnue/bin2h.py tu nnue.bin)
+#define KAMI_HAVE_BLOB 1
+#endif
+#endif
 
 // ---- tham so chinh duoc (chi bat khi bien dich voi -DKAMI_TUNE; ban that khong dung, hieu nang va ket qua khong doi)
 #if defined(__has_include)
@@ -50,12 +56,9 @@ inline int32_t i32(double v){ return (int32_t)v; }   // = JS ToInt32 cho gia tri
 inline uint32_t U(int32_t x){return (uint32_t)x;}
 const int ECS=1<<17,ECM=ECS-1;
 const double LZM=200;
-#ifndef NNLZ_V
-#define NNLZ_V 500
-#endif
-const double NNLZ=NNLZ_V;
 const int FUTM[4]={0,80,150,220},LMPT[4]={0,10,16,24};
 const int QMAXD=12,QRECD=5,QCHKD=6; const double QDELTA=120;
+#include "nnue.inc"
 #define SELSORT(o,n,i) {int bi=i,bs=SCS[o+i];for(int j=i+1;j<n;j++)if(SCS[o+j]>bs){bs=SCS[o+j];bi=j;} \
   if(bi!=i){int tm=MVS[o+bi],ts=SCS[o+bi];MVS[o+bi]=MVS[o+i];SCS[o+bi]=SCS[o+i];MVS[o+i]=tm;SCS[o+i]=ts;}}
 
@@ -119,42 +122,18 @@ void ttWipe(){if(TT)memset((void*)TT,0,(size_t)(TTM+1)*16);}
 const int SKS[20]={1,1,2,2,2,2,3,3,3,3,3,3,4,4,4,4,4,4,4,4},SKP[20]={0,1,0,1,2,3,0,1,2,3,4,5,0,1,2,3,4,5,6,7};
 
 // ---- moi luong tim kiem co mot Worker rieng (ban co, lich su, heuristic, cache danh gia)
-// ================= NNUE v1 (thay ham danh gia viet tay; bat bang nnueEnable) =================
-// Dac trung: (quan ta/dich x 7 loai x 90 o) = 1260, nhin tu 2 phia (do / den xoay 180 do). Lop dau 1260->H cong don tang dan trong mk/um,
-// sau do [acc(ben di), acc(ben kia)] -> clip 0..1 -> 32 -> clip -> 32 -> clip -> 1; diem = dau ra * SC (don vi diem engine).
-const int NNHMAX=256, NNF=1260;
-struct NNet{bool on=false,loaded=false;int H=0,sh=10;float K=0,SC=400,invS=0;std::vector<float> W0,b0,W1,b1,W2,b2,W3,b3;std::vector<int16_t> W0q,b0q;std::vector<int8_t> W1q;};
-NNet g_nn; std::atomic<int> g_nnGen(0);
-inline int nnFeat(int P,int pc,int sq){int rel=((pc>>3)!=P)?1:0;int q=P==0?sq:89-sq;return (rel*7+(pc&7)-1)*90+q;}
 struct Worker {
-  alignas(32) int16_t ACC[2][NNHMAX]; alignas(32) int16_t uACC[MAXP][2][NNHMAX]; bool nnW=false; int nnSeen=-1;
-  void nnRefresh(){const int H=g_nn.H;for(int P=0;P<2;P++){int16_t*a=ACC[P];memcpy(a,g_nn.b0q.data(),H*2);
-      for(int sq=0;sq<90;sq++){int pc=B[sq];if(pc==0)continue;const int16_t*w=&g_nn.W0q[(size_t)nnFeat(P,pc,sq)*H];for(int h=0;h<H;h++)a[h]=(int16_t)(a[h]+w[h]);}}}
-  inline void nnMove(int pc,int f,int t,int cp){const int H=g_nn.H;
-    for(int P=0;P<2;P++){int16_t*a=ACC[P];const int16_t*wf=&g_nn.W0q[(size_t)nnFeat(P,pc,f)*H],*wt=&g_nn.W0q[(size_t)nnFeat(P,pc,t)*H];
-      if(cp){const int16_t*wc=&g_nn.W0q[(size_t)nnFeat(P,cp,t)*H];for(int h=0;h<H;h++)a[h]=(int16_t)(a[h]+wt[h]-wf[h]-wc[h]);}
-      else for(int h=0;h<H;h++)a[h]=(int16_t)(a[h]+wt[h]-wf[h]);}}
-  double nnEvalStm(){const int H=g_nn.H;int8_t h0[2*NNHMAX];int32_t zi[32];float z1[32],z2[32];
-    const int16_t*a0=ACC[STM],*a1=ACC[STM^1];const int sh=g_nn.sh,S0=1<<sh,rd=S0>>1;
-    for(int i=0;i<H;i++){int x=a0[i];x=x<0?0:(x>S0?S0:x);h0[i]=(int8_t)((x*127+rd)>>sh);x=a1[i];x=x<0?0:(x>S0?S0:x);h0[H+i]=(int8_t)((x*127+rd)>>sh);}
-    for(int j=0;j<32;j++)zi[j]=0;
-    for(int i=0;i<2*H;i++){int x=h0[i];if(x==0)continue;const int8_t*w=&g_nn.W1q[(size_t)i*32];for(int j=0;j<32;j++)zi[j]+=x*w[j];}
-    const float iS=g_nn.invS;
-    for(int j=0;j<32;j++){float x=g_nn.b1[j]+(float)zi[j]*iS;z1[j]=x<0?0:(x>1?1:x);z2[j]=g_nn.b2[j];}
-    for(int i=0;i<32;i++){float x=z1[i];if(x==0)continue;const float*w=&g_nn.W2[(size_t)i*32];for(int j=0;j<32;j++)z2[j]+=x*w[j];}
-    float o=g_nn.b3[0];for(int j=0;j<32;j++){float x=z2[j];x=x<0?0:(x>1?1:x);o+=x*g_nn.W3[j];}
-    double e=(double)o*g_nn.SC;return e>3000?3000:(e<-3000?-3000:e);}
-  double nnEvalRed(){double e=nnEvalStm();return STM==0?e:-e;}
   int8_t B[90], PL[32], PI[90], PN[2], PCN[16], kingSq[2];
   int32_t H1=0,H2=0; double mat=0,matD=0,mat2=0; int att=0, STM=0;
   int8_t uCap[MAXP]; int32_t uH1[MAXP],uH2[MAXP]; double uMat[MAXP],uMat2[MAXP],uMatD[MAXP]; int8_t uAtt[MAXP];
   int32_t MVS[MAXP*MS], SCS[MAXP*MS], HT[16*90], KL[MAXP*2], QL[MAXP*64];
   int KL0=0,KL1=0;
   double OPA=0,OPB=0;
+  int16_t ACC[MAXP+3][2][NN_H]; int an=0;   // (v23) accumulator NNUE theo do sau make/unmake
 void mk(int m,int ply){
   int f=m&127,t=m>>7,pc=B[f],cp=B[t],s=pc>>3,pk=pc*90; double sg=s?-1:1;
+  if(NN_ON){nnMake(ACC[an],ACC[an+1],f,t,pc,cp);an++;}
   uCap[ply]=cp;uH1[ply]=H1;uH2[ply]=H2;uMat[ply]=mat;uMatD[ply]=matD;uAtt[ply]=att;uMat2[ply]=mat2;
-  if(nnW){const int H=g_nn.H;memcpy(uACC[ply][0],ACC[0],H*2);memcpy(uACC[ply][1],ACC[1],H*2);nnMove(pc,f,t,cp);}
   H1^=Z1[pk+f]^Z1[pk+t]^ZS1;H2^=Z2[pk+f]^Z2[pk+t]^ZS2;
   mat+=sg*(PSTv[pk+t]-PSTv[pk+f]);mat2+=sg*(DPT[pk+t]-DPT[pk+f]);
   if(cp!=0){int o=s^1,ck=cp*90,ct=cp&7;H1^=Z1[ck+t];H2^=Z2[ck+t];mat+=sg*(EVEx[cp]+PSTv[ck+t]);mat2+=sg*DPT[ck+t];matD+=sg*EVDx[cp];if(ct==1||ct==2||ct==6)att--;
@@ -164,12 +143,12 @@ void mk(int m,int ply){
   STM^=1;
   __builtin_prefetch((const void*)&TT[(H1&TTM&~1)<<2]);}
 void um(int m,int ply){
+  if(NN_ON)an--;
   int f=m&127,t=m>>7,pc=B[t],cp=uCap[ply],s=pc>>3;
   B[f]=pc;B[t]=cp;
   int i=PI[t];PL[s*16+i]=f;PI[f]=i;
   if(cp!=0){int o=s^1,n=PN[o];PL[o*16+n]=t;PI[t]=n;PN[o]=n+1;PCN[cp]++;}
   if((pc&7)==5)kingSq[s]=f;
-  if(nnW){const int H=g_nn.H;memcpy(ACC[0],uACC[ply][0],H*2);memcpy(ACC[1],uACC[ply][1],H*2);}
   H1=uH1[ply];H2=uH2[ply];mat=uMat[ply];mat2=uMat2[ply];matD=uMatD[ply];att=uAtt[ply];STM^=1;}
 bool inChk(int s){
   int k=kingSq[s];if(k<0)return true;
@@ -201,7 +180,7 @@ double openTerms(){
   if(OPB>0){v+=(double)(-(rN*16+rR*8)-(-bN*16-bR*8))*OPB;}
   return v;}
 double evalRed(){
-  if(nnW)return nnEvalRed();
+  if(NN_ON)return nnEvalRed(ACC[an],STM);
   double tt=att>=12?1:att/12.0,sc=mat+matD*tt,mob=0,x=0;
   bool LATE=OPA==0&&OPB==0;
   double cOpen=OPA>0?(0.20+0.80*(1-OPA)):1;
@@ -235,7 +214,7 @@ void ecClear(){memset(EC1,0,sizeof EC1);memset(EC2,0,sizeof EC2);}
 double evC(){int i=H1&ECM;if(EC1[i]==H1&&EC2[i]==H2&&H2!=0)return ECV[i];double v=evalRed();EC1[i]=H1;EC2[i]=H2;ECV[i]=v;return v;}
 double evS(bool chk){double e=XON?evC():evalRed();if(STM==0){if(chk)e-=80;return e;}if(chk)e+=80;return -e;}
 double fastS(){double tt=att>=12?1:att/12.0,e=mat+matD*tt;return STM==0?e:-e;}
-double evL(double al,double be){if(nnW){if(NNLZ>0){double s0=STM==0?mat:-mat;if(s0-NNLZ>=be||s0+NNLZ<=al)return s0;}return evS(false);}if(OPA==0&&OPB==0){double tt=att>=12?1:att/12.0,e=mat+matD*tt,s0=STM==0?e:-e;if(s0-LZM>=be||s0+LZM<=al)return s0;}return evS(false);}
+double evL(double al,double be){if(!NN_ON&&OPA==0&&OPB==0){double tt=att>=12?1:att/12.0,e=mat+matD*tt,s0=STM==0?e:-e;if(s0-LZM>=be||s0+LZM<=al)return s0;}return evS(false);}
 int64_t NC=0,T0=0,CAP=5000; bool ABORT=false; int capf=0,RN0=0; bool REPON=false;
 int32_t RCL[1200];
 // rep arrays (copy of caller's)
@@ -354,7 +333,7 @@ void setup(const char*bd,bool red){
     double sg=s?-1:1;mat+=sg*(EVEx[code]+PSTv[code*90+sq]);mat2+=sg*DPT[code*90+sq];matD+=sg*EVDx[code];
     if(t==1||t==2||t==6)att++;
     if(t==5)kingSq[s]=sq;}
-  nnW=g_nn.on;if(nnSeen!=g_nnGen.load()){nnSeen=g_nnGen.load();ecClear();}if(nnW)nnRefresh();}
+  an=0;if(NN_ON)nnRefresh(B,ACC[0]);}
 void setPly(){double na=std::max(0.0,std::min(1.0,(22-g_ply)/22.0)),nb=std::max(0.0,std::min(1.0,(20-g_ply)/20.0));if(na!=OPA||nb!=OPB){OPA=na;OPB=nb;ecClear();}}
 void repPrep(){RN0=_REPN;REPON=_REPON;if(!_REPON)return;for(int j=0;j<=_REPN;j++)RCL[j]=_RCP[j]==1?j:(j>0?RCL[j-1]:0);}
 void ctx(int ply,const Rep*rep){
@@ -465,7 +444,51 @@ void init(){
   memset(CODE,0,sizeof CODE);const char*CH="RNBAKCP";for(int t=1;t<=7;t++){CODE[(int)CH[t-1]]=t;CODE[(int)CH[t-1]+32]=8+t;}
   if(!TT)ttAllocEntries((size_t)TTM+1);
   ttWipe();age=0;
-  forAll([](Worker&w){w.clearHeurW();w.ecClear();w.OPA=w.OPB=0;});}
+  forAll([](Worker&w){w.clearHeurW();w.ecClear();w.OPA=w.OPB=0;});
+#ifdef KAMI_HAVE_BLOB
+  if(!NN)nnueLoadMem(kami_nnue_blob,sizeof kami_nnue_blob);
+#endif
+}
+// ---- (v23) NNUE: nap/bat/tat mang, tu kiem tra
+static bool nnueSwap(NNet*nn){
+  std::lock_guard<std::mutex> l(g_umu);
+  NNet*old=NN;NN=nn;NN_ON=true;
+  if(old){free(old->ftw);free(old->w1t);delete old;}
+  ttWipe();age=0;forAll([](Worker&w){w.ecClear();});return true;}
+bool nnueLoadMem(const unsigned char*d,size_t n){
+  if(g_active.load()>0)return false;
+  NNet*nn=nullptr;if(!nnParse(d,n,nn))return false;
+  return nnueSwap(nn);}
+bool nnueLoadFile(const char*path){
+  if(!path)return false;FILE*f=fopen(path,"rb");if(!f)return false;
+  std::vector<unsigned char> v;unsigned char buf[65536];size_t k;
+  while((k=fread(buf,1,sizeof buf,f))>0){v.insert(v.end(),buf,buf+k);if(v.size()>(size_t)64<<20)break;}
+  fclose(f);return nnueLoadMem(v.data(),v.size());}
+bool nnueEnable(bool on){
+  if(g_active.load()>0)return false;
+  if(on&&!NN)return false;
+  if(on==NN_ON)return true;
+  std::lock_guard<std::mutex> l(g_umu);
+  NN_ON=on;ttWipe();age=0;forAll([](Worker&w){w.ecClear();});return true;}
+bool nnueActive(){return NN_ON;}
+bool nnueLoaded(){return NN!=nullptr;}
+int  nnueHidden(){return NN_H;}
+// choi ngau nhien 'plies' nuoc bang make/unmake roi so accumulator tang dan voi tinh lai tu dau. Tra ve so loi (0 = dung), -1 neu chua co mang.
+int nnueSelfTest(const char*bd,bool red,int plies,unsigned seed){
+  if(!NN)return -1;
+  bool sv=NN_ON;NN_ON=true;
+  Worker*w=new Worker();w->setup(bd,red);
+  std::vector<int> st;int bad=0;unsigned x=seed*2654435761u+12345u;
+  static thread_local int16_t chk[2][NN_H];
+  for(int p=0;p<plies&&p<90;p++){
+    int n=w->gen(p,false),s=w->STM,cand[200],c=0;
+    for(int i=0;i<n&&c<200;i++){int m=w->MVS[p*MS+i];w->mk(m,p);if(!w->inChk(s))cand[c++]=m;w->um(m,p);}
+    if(!c)break;
+    x=x*1664525u+1013904223u;int m=cand[(x>>8)%c];w->mk(m,p);st.push_back(m);
+    nnRefresh(w->B,chk);if(memcmp(chk,w->ACC[w->an],sizeof chk)!=0)bad++;}
+  for(int p=(int)st.size()-1;p>=0;p--)w->um(st[p],p);
+  nnRefresh(w->B,chk);if(w->an!=0||memcmp(chk,w->ACC[0],sizeof chk)!=0)bad++;
+  delete w;NN_ON=sv;return bad;}
 void setFlags(int nd,int x,int open,int xs){bool ch=false;if(nd>=0)ND=nd;if(x>=0&&x!=XON){XON=x;ch=true;}if(open>=0&&open!=OPEN_ON){OPEN_ON=open;ch=true;}if(xs>=0&&xs!=XS){XS=xs;ch=true;}if(ch)forAll([](Worker&w){w.ecClear();});}
 void ttClear(){ttWipe();age=0;}
 #ifdef KAMI_TUNE
@@ -518,28 +541,4 @@ double evalRedAt(const char*bd,int ply){return W().evalRedAtImpl(bd,ply);}
 double evalRedUtil(const char*bd,int ply){std::lock_guard<std::mutex> l(g_umu);if(!WU)WU=new Worker();return WU->evalRedAtImpl(bd,ply);}
 void posInfo(const char*bd,bool red,int32_t*h1,int32_t*h2,int*chk){W().posInfoImpl(bd,red,h1,h2,chk);}
 double evalBase(const char*bd,bool red,int ply,int chk){return W().evalBaseImpl(bd,red,ply,chk);}
-// ---- NNUE: nap / bat / tat / thu cong cu (xem train.py de biet dinh dang file KNN1) ----
-bool nnueLoadMem(const void*data,int len){
-  const unsigned char*p=(const unsigned char*)data;if(len<28||memcmp(p,"KNN1",4)!=0)return false;
-  int nf,H,l1,l2;float K,SC;memcpy(&nf,p+4,4);memcpy(&H,p+8,4);memcpy(&l1,p+12,4);memcpy(&l2,p+16,4);memcpy(&K,p+20,4);memcpy(&SC,p+24,4);
-  if(nf!=NNF||H<8||H>NNHMAX||l1!=32||l2!=32)return false;
-  size_t cnt=(size_t)NNF*H+H+(size_t)2*H*32+32+32*32+32+32+1;if((size_t)len!=28+cnt*4)return false;
-  NNet n;n.H=H;n.K=K;n.SC=SC;const float*q=(const float*)(p+28);
-  auto take=[&](std::vector<float>&v,size_t c){v.assign(q,q+c);q+=c;};
-  take(n.W0,(size_t)NNF*H);take(n.b0,H);take(n.W1,(size_t)2*H*32);take(n.b1,32);take(n.W2,32*32);take(n.b2,32);take(n.W3,32);take(n.b3,1);
-  {// luong tu hoa: W0,b0 -> int16 (he so 2^sh, chon sao cho khong tran), W1 -> int8
-    int sh=10;for(int h=0;h<H;h++){std::vector<float> v(NNF);for(int f=0;f<NNF;f++)v[f]=fabsf(n.W0[(size_t)f*H+h]);
-      std::nth_element(v.begin(),v.begin()+32,v.end(),std::greater<float>());double bd=fabs(n.b0[h]);for(int k=0;k<32;k++)bd+=v[k];
-      while(sh>6&&bd*(double)(1<<sh)>32000.0)sh--;}
-    n.sh=sh;const float S0=(float)(1<<sh);n.W0q.resize(n.W0.size());n.b0q.resize(H);
-    for(size_t k=0;k<n.W0.size();k++){float x=roundf(n.W0[k]*S0);n.W0q[k]=(int16_t)(x>32767?32767:(x<-32768?-32768:x));}
-    for(int h=0;h<H;h++)n.b0q[h]=(int16_t)roundf(n.b0[h]*S0);
-    float mx=1e-6f;for(float w:n.W1)mx=std::max(mx,fabsf(w));float qw=127.0f/mx;n.W1q.resize(n.W1.size());
-    for(size_t k=0;k<n.W1.size();k++)n.W1q[k]=(int8_t)roundf(n.W1[k]*qw);n.invS=1.0f/(127.0f*qw);}
-  n.loaded=true;n.on=false;g_nn=n;g_nnGen++;return true;}
-bool nnueLoadFile(const char*path){FILE*f=fopen(path,"rb");if(!f)return false;fseek(f,0,SEEK_END);long L=ftell(f);fseek(f,0,SEEK_SET);
-  std::vector<unsigned char> b(L>0?L:0);bool ok=L>0&&fread(b.data(),1,L,f)==(size_t)L;fclose(f);return ok&&nnueLoadMem(b.data(),(int)L);}
-bool nnueEnable(bool on){if(on&&!g_nn.loaded)return false;if(g_nn.on==on)return true;g_nn.on=on;g_nnGen++;ttClear();return true;}
-bool nnueActive(){return g_nn.on;}
-double nnueEvalStm(const char*bd,bool red){bool sv=g_nn.on;if(!g_nn.loaded)return 0;g_nn.on=true;Worker w;w.setup(bd,red);double e=w.nnEvalStm();g_nn.on=sv;return e;}
 }// kami

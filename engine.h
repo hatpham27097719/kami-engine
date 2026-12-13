@@ -3,6 +3,7 @@
 // Move: packed int  from | (to<<7), square = r*9+c.
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 namespace kami {
 struct Rep {                 // lich su lap nuoc (tuong ung _RH/_RH2/_RCH/_RCP/_REPN cua ban JS)
   int n;                     // chi so vi tri hien tai (= so nuoc da di); n<0 => tat luat lap
@@ -39,10 +40,12 @@ int tuneCount();
 double evalRedUtil(const char* b90, int ply);   // nhu evalRedAt nhung dung worker + khoa rieng: goi duoc luc dang tim kiem
 void   posInfo(const char* b90, bool red, int32_t* h1, int32_t* h2, int* chk); // hash + ben di dang bi chieu
 double evalBase(const char* b90, bool red, int ply, int chk);
-// NNUE: nap mang (file KNN1 do train.py xuat) roi bat; tat => dung ham danh gia viet tay
-bool   nnueLoadMem(const void* data, int len);
+// ---- (v23) NNUE. Co mang va dang bat => ham danh gia = mang; khong co / tat => ham danh gia cu (HCE).
+bool   nnueLoadMem(const unsigned char* data, size_t n);   // nap + bat. false neu sai dinh dang hoac dang tim kiem
 bool   nnueLoadFile(const char* path);
-bool   nnueEnable(bool on);       // false neu chua nap mang. Goi khi KHONG dang tim kiem
+bool   nnueEnable(bool on);                                // false neu dang tim kiem hoac chua nap mang
 bool   nnueActive();
-double nnueEvalStm(const char* b90, bool red);   // diem goc ben di (thu nghiem)
+bool   nnueLoaded();
+int    nnueHidden();                                       // so no-ron lop an (bien dich: KAMI_NN_H, mac dinh 256)
+int    nnueSelfTest(const char* b90, bool red, int plies, unsigned seed);  // 0 = accumulator tang dan khop tinh lai
 }
