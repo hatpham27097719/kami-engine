@@ -40,7 +40,7 @@ int tuneCount();
 double evalRedUtil(const char* b90, int ply);   // nhu evalRedAt nhung dung worker + khoa rieng: goi duoc luc dang tim kiem
 void   posInfo(const char* b90, bool red, int32_t* h1, int32_t* h2, int* chk); // hash + ben di dang bi chieu
 double evalBase(const char* b90, bool red, int ply, int chk);
-// ---- (v23) NNUE. Co mang va dang bat => ham danh gia = mang; khong co / tat => ham danh gia cu (HCE).
+// ---- (v22-nnue) NNUE. Co mang va dang bat => ham danh gia = mang; khong co / tat => ham danh gia cu (HCE).
 bool   nnueLoadMem(const unsigned char* data, size_t n);   // nap + bat. false neu sai dinh dang hoac dang tim kiem
 bool   nnueLoadFile(const char* path);
 bool   nnueEnable(bool on);                                // false neu dang tim kiem hoac chua nap mang

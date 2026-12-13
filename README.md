@@ -1,6 +1,6 @@
-# kami-engine-v23 – engine Cờ Tướng Kami (C++ thuần) + NNUE + công cụ chỉnh trọng số
+# kami-engine-v22-nnue – engine Cờ Tướng Kami (C++ thuần) + NNUE + công cụ chỉnh trọng số
 
-**v23 = v21 + NNUE** (xem `nnue/README.md`; không có `nnue.bin` thì engine chạy y như v21). App Kami **v21/v22** chỉ dùng engine C++ (`libkamiengine.so` + `kami/engine/KamiEngine.java`), **không còn engine JS dự phòng**.
+**v22-nnue = v21 + NNUE** (xem `nnue/README.md`; không có `nnue.bin` thì engine chạy y như v21). App Kami **v21/v22** chỉ dùng engine C++ (`libkamiengine.so` + `kami/engine/KamiEngine.java`), **không còn engine JS dự phòng**.
 Nếu `.so` không nạp được, app báo "chưa nạp engine C++" và chỉ đi nước ăn quân đơn giản, nên luôn kiểm tra `.so` có trong app.
 
 ## Thư mục
@@ -10,7 +10,7 @@ Nếu `.so` không nạp được, app báo "chưa nạp engine C++" và chỉ �
 | `jni_bridge.cpp` | Cầu JNI cho lớp `kami.engine.KamiEngine` (đừng đổi tên hàm `Java_kami_engine_KamiEngine_*`) |
 | `java/kami/engine/KamiEngine.java` | Lớp Java dùng trong Sketchware (đúng tên file `KamiEngine.java`, package `kami.engine`) |
 | `tuned_params.h` | (tuỳ chọn) trọng số đã tune. **Có file này cạnh `engine.cpp` là engine tự dùng**; xoá = về trọng số gốc |
-| `nnue/` | **NNUE (v23):** `gen.cpp` sinh dữ liệu, `train.py` huấn luyện, `arena.py` đấu thử, `check_net.py`, `bin2h.py`. Workflow `nnue.yml` |
+| `nnue/` | **NNUE (v22-nnue):** `gen.cpp` sinh dữ liệu, `train.py` huấn luyện, `arena.py` đấu thử, `check_net.py`, `bin2h.py`. Workflow `nnue.yml` |
 | `tune/` | Công cụ tune (`tune.py`, `apply_params.py`, `tgame.cpp`) – dùng chung `engine.cpp` ở thư mục cha |
 | `.github/workflows/` | `build-so.yml` (build `.so`), `tune.yml` (chỉnh trọng số), `validate.yml` (kiểm chứng) |
 | `tools/` | Dữ liệu so khớp với engine JS cũ (chỉ chạy được khi chưa có `tuned_params.h`) |
@@ -46,9 +46,9 @@ Cần `g++` và Python 3. 21 hệ số (tên trong `tune.py`, biến `NAMES`), m
 3. Mẹo kiểm tra: nhấn giữ vùng nhật ký nước đi để mở bảng đo tốc độ; dòng "Engine C++ (.so): DANG DUNG" xác nhận `.so` đã nạp.
 
 ## Ghi chú
-- `KamiEngine.VERSION = "v23"`; API Java không đổi so với 9.17 (đã có `evalRed`).
+- `KamiEngine.VERSION = "v22-nnue"`; API Java cũ giữ nguyên 100% (app Sketchware không cần sửa); thêm `loadNnue`, `setNnue`, `nnueLoaded`, `nnueActive`, `nnueSimdLevel` (tuỳ chọn).
 - Kiểm thử host: `kami_test` (perft), `kami_mt` (đa luồng), `kami_bench`. CI chạy perft luôn; phần so khớp với JS chỉ chạy khi chưa có `tuned_params.h`.
 - Engine tune nhận hệ số tại thời điểm chạy (`KAMI_TUNE`); khi build `.so` có `tuned_params.h`, hệ số được "nướng" vào lúc khởi động.
 
-## NNUE (v23)
+## NNUE (v22-nnue)
 Tóm tắt: Actions → `NNUE - sinh du lieu, huan luyen, so sanh` → tải `nnue-result` → nếu thắng rõ ở bước đấu thử, upload `nnue.bin` vào **gốc repo** → `build-so` nhúng mạng vào `.so`. Chi tiết, định dạng tệp và lưu ý: `nnue/README.md`. Khi đã dùng NNUE thì `tune.yml` (chỉnh 21 hệ số hàm tay) không còn ảnh hưởng đến engine.

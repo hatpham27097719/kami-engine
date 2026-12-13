@@ -1,4 +1,4 @@
-// KamiNNUE (v23) - mang danh gia: 1260 dac trung -> 2 x NN_H (accumulator, cap nhat tang dan) -> 32 -> 1.
+// KamiNNUE (v22-nnue) - mang danh gia: 1260 dac trung -> 2 x NN_H (accumulator, cap nhat tang dan) -> 32 -> 1.
 // File nay duoc engine.cpp #include BEN TRONG namespace an danh cua kami. Dinh dang file mang: xem nnue/README.md.
 //  - Dac trung (goc nhin c: 0 = Do, 1 = Den): (khac_phe*7 + loai-1)*90 + o, o lat 180 do (89-o) khi c = 1.
 //  - Dau vao lop 1 = [acc cua ben dang di, acc cua ben kia], moi phan tu kep vao 0..255 (CReLU).

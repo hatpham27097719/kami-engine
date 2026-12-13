@@ -93,7 +93,7 @@ JNIEXPORT jlongArray JNICALL Java_kami_engine_KamiEngine_nPosInfo(JNIEnv*e,jclas
   { std::lock_guard<std::mutex> l(g_mu); posInfo(b.c,red,&h1,&h2,&chk); }
   jlong o[3]={(jlong)h1,(jlong)h2,(jlong)chk}; jlongArray arr=e->NewLongArray(3); e->SetLongArrayRegion(arr,0,3,o); return arr; }
 
-// (v23) NNUE: nap mang tu file, bat/tat, trang thai (bit0 = da nap, bit1 = dang dung)
+// (v22-nnue) NNUE: nap mang tu file, bat/tat, trang thai (bit0 = da nap, bit1 = dang dung)
 JNIEXPORT jboolean JNICALL Java_kami_engine_KamiEngine_nLoadNnue(JNIEnv*e,jclass,jstring path){
   if(!path) return JNI_FALSE; const char*c=e->GetStringUTFChars(path,nullptr); if(!c) return JNI_FALSE;
   bool ok; { std::lock_guard<std::mutex> l(g_mu); ok=nnueLoadFile(c); }
@@ -101,5 +101,5 @@ JNIEXPORT jboolean JNICALL Java_kami_engine_KamiEngine_nLoadNnue(JNIEnv*e,jclass
 JNIEXPORT jboolean JNICALL Java_kami_engine_KamiEngine_nSetNnue(JNIEnv*,jclass,jint on){
   std::lock_guard<std::mutex> l(g_mu); return nnueEnable(on!=0)?JNI_TRUE:JNI_FALSE; }
 JNIEXPORT jint JNICALL Java_kami_engine_KamiEngine_nNnueState(JNIEnv*,jclass){
-  return (nnueLoaded()?1:0)|(nnueActive()?2:0); }
+  return (nnueLoaded()?1:0)|(nnueActive()?2:0)|(nnueSimdLevel()>=1?4:0)|(nnueSimdLevel()>=2?8:0); }
 }

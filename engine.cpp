@@ -150,7 +150,7 @@ struct Worker {
   int32_t MVS[MAXP*MS], SCS[MAXP*MS], HT[16*90], KL[MAXP*2], QL[MAXP*64];
   int KL0=0,KL1=0;
   double OPA=0,OPB=0;
-  int16_t ACC[MAXP+3][2][NN_H]; int an=0;   // (v23) accumulator NNUE theo do sau make/unmake (cap nhat luoi)
+  int16_t ACC[MAXP+3][2][NN_H]; int an=0;   // (v22-nnue) accumulator NNUE theo do sau make/unmake (cap nhat luoi)
   NNDelta ND_[MAXP+3]; bool AV[MAXP+3];
   void nnEnsure(){if(AV[an])return;int k=an;while(!AV[k])k--;
     for(int i=k+1;i<=an;i++){nnMake(ACC[i-1],ACC[i],ND_[i].f,ND_[i].t,ND_[i].pc,ND_[i].cp);AV[i]=true;}}
@@ -475,7 +475,7 @@ void init(){
   if(!NN)nnueLoadMem(kami_nnue_blob,sizeof kami_nnue_blob);
 #endif
 }
-// ---- (v23) NNUE: nap/bat/tat mang, tu kiem tra
+// ---- (v22-nnue) NNUE: nap/bat/tat mang, tu kiem tra
 static bool nnueSwap(NNet*nn){
   std::lock_guard<std::mutex> l(g_umu);
   NNet*old=NN;NN=nn;NN_ON=true;
