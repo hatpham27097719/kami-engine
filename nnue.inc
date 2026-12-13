@@ -2,21 +2,24 @@
 // File nay duoc engine.cpp #include BEN TRONG namespace an danh cua kami. Dinh dang file mang: xem nnue/README.md.
 //  - Dac trung (goc nhin c: 0 = Do, 1 = Den): (khac_phe*7 + loai-1)*90 + o, o lat 180 do (89-o) khi c = 1.
 //  - Dau vao lop 1 = [acc cua ben dang di, acc cua ben kia], moi phan tu kep vao 0..255 (CReLU).
+//  - Ket qua so nguyen CHINH XAC nhu nhau o moi nhanh (scalar / NEON): chi khac cach tinh (NEON: u8*u8 voi trong so +128 roi tru 128*tong activation).
 //  - Tat ca so nguyen: ftw/ftb scale 255 (int16), w1 scale 64 (int8), w2 scale 64 (int16); dau ra nhan outScale (centipawn).
 #ifndef KAMI_NN_H
 #define KAMI_NN_H 256
 #endif
 const int NN_IN=1260, NN_H=KAMI_NN_H, NN_L1=32, NN_QA=255, NN_QB=64;
 #ifndef KAMI_NN_LZM
-#define KAMI_NN_LZM 250
+#define KAMI_NN_LZM 0
 #endif
 const int NN_CLAMP=4000;                       // gioi han diem mang (cp), doi xung
 static_assert(NN_QB==64,"nnEval dung >>6");
+static_assert(NN_H%16==0,"NN_H phai chia het cho 16");
 struct NNet{
   int32_t outScale=400;
   int16_t ftb[NN_H]; int32_t b1[NN_L1]; int16_t w2[NN_L1]; int32_t b2=0;
   int16_t* ftw=nullptr;                        // [NN_IN][NN_H]
-  int8_t*  w1t=nullptr;                        // [2*NN_H][NN_L1]
+  int8_t*  w1t=nullptr;                        // [2*NN_H][NN_L1]   (nhanh scalar)
+  uint8_t* w1u=nullptr;                        // [NN_L1][2*NN_H], gia tri w+128 (nhanh NEON)
 };
 NNet* NN=nullptr; bool NN_ON=false;
 int NN_LZM=KAMI_NN_LZM;                       // bien do "lazy eval" khi dung mang (cp); 0 = tat. Xem evL.
@@ -32,20 +35,77 @@ inline void nnRefresh(const int8_t*B,int16_t acc[2][NN_H]){
   for(int c=0;c<2;c++){
     memcpy(acc[c],NN->ftb,sizeof(int16_t)*NN_H);
     for(int sq=0;sq<90;sq++){int code=B[sq];if(!code)continue;int f=FI[c][code][sq];if(f<0)continue;
-      const int16_t*w=NN->ftw+(size_t)f*NN_H;for(int k=0;k<NN_H;k++)acc[c][k]=(int16_t)(acc[c][k]+w[k]);}}}
+      const int16_t*w=NN->ftw+(size_t)f*NN_H;
+#ifdef KAMI_NN_NEON
+      for(int k=0;k<NN_H;k+=8)vst1q_s16(acc[c]+k,vaddq_s16(vld1q_s16(acc[c]+k),vld1q_s16(w+k)));
+#else
+      for(int k=0;k<NN_H;k++)acc[c][k]=(int16_t)(acc[c][k]+w[k]);
+#endif
+    }}}
 inline void nnMake(const int16_t(*src)[NN_H],int16_t(*dst)[NN_H],int f,int t,int pc,int cp){
   for(int c=0;c<2;c++){
     const int16_t*wf=NN->ftw+(size_t)FI[c][pc][f]*NN_H,*wt=NN->ftw+(size_t)FI[c][pc][t]*NN_H;
     const int16_t*s=src[c];int16_t*d=dst[c];
+#ifdef KAMI_NN_NEON
+    if(cp){const int16_t*wc=NN->ftw+(size_t)FI[c][cp][t]*NN_H;
+      for(int k=0;k<NN_H;k+=8){int16x8_t r=vsubq_s16(vld1q_s16(s+k),vld1q_s16(wf+k));r=vaddq_s16(r,vld1q_s16(wt+k));r=vsubq_s16(r,vld1q_s16(wc+k));vst1q_s16(d+k,r);}}
+    else for(int k=0;k<NN_H;k+=8){int16x8_t r=vsubq_s16(vld1q_s16(s+k),vld1q_s16(wf+k));r=vaddq_s16(r,vld1q_s16(wt+k));vst1q_s16(d+k,r);}
+#else
     if(cp){const int16_t*wc=NN->ftw+(size_t)FI[c][cp][t]*NN_H;for(int k=0;k<NN_H;k++)d[k]=(int16_t)(s[k]-wf[k]+wt[k]-wc[k]);}
-    else for(int k=0;k<NN_H;k++)d[k]=(int16_t)(s[k]-wf[k]+wt[k]);}}
+    else for(int k=0;k<NN_H;k++)d[k]=(int16_t)(s[k]-wf[k]+wt[k]);
+#endif
+  }}
+#ifdef KAMI_NN_NEON
+inline int nnHsumU(uint32x4_t v){
+#if defined(__aarch64__)||defined(NN_SHIM_A64)
+  return (int)vaddvq_u32(v);
+#else
+  uint32x2_t t=vadd_u32(vget_low_u32(v),vget_high_u32(v));t=vpadd_u32(t,t);return (int)vget_lane_u32(t,0);
+#endif
+}
+bool NN_SIMD=true;   // tat neu tu kiem tra luc nap mang phat hien nhanh NEON lech nhanh scalar
+#endif
+// chuyen accumulator -> activation 0..255 (CReLU, kep). a[0..NN_H) = ben dang di, a[NN_H..) = ben kia
+inline void nnConvScalar(const int16_t*as,const int16_t*ao,uint8_t*a){
+  for(int k=0;k<NN_H;k++){int v=as[k];a[k]=(uint8_t)(v<0?0:(v>NN_QA?NN_QA:v));v=ao[k];a[NN_H+k]=(uint8_t)(v<0?0:(v>NN_QA?NN_QA:v));}}
+// lop 1: s[j] = b1[j] + sum_i a[i]*w1[j][i]
+inline void nnL1Scalar(const uint8_t*a,int32_t*s){
+  for(int j=0;j<NN_L1;j++)s[j]=NN->b1[j];
+  for(int i=0;i<2*NN_H;i++){int ai=a[i];if(!ai)continue;const int8_t*w=NN->w1t+(size_t)i*NN_L1;for(int j=0;j<NN_L1;j++)s[j]+=ai*(int)w[j];}}
+#ifdef KAMI_NN_NEON
+inline void nnConvNeon(const int16_t*as,const int16_t*ao,uint8_t*a){
+  for(int k=0;k<NN_H;k+=8){vst1_u8(a+k,vqmovun_s16(vld1q_s16(as+k)));vst1_u8(a+NN_H+k,vqmovun_s16(vld1q_s16(ao+k)));}}
+inline void nnL1Neon(const uint8_t*a,int32_t*s){
+  uint32x4_t sa=vdupq_n_u32(0);
+  for(int i=0;i<2*NN_H;i+=16)sa=vpadalq_u16(sa,vpaddlq_u8(vld1q_u8(a+i)));
+  const int off=128*nnHsumU(sa);                    // sum(a*(w+128)) - 128*sum(a) = sum(a*w)
+  for(int j=0;j<NN_L1;j++){
+    const uint8_t*w=NN->w1u+(size_t)j*2*NN_H;
+    uint32x4_t c0=vdupq_n_u32(0),c1=vdupq_n_u32(0);
+    for(int i=0;i<2*NN_H;i+=16){
+      uint8x16_t av=vld1q_u8(a+i),wv=vld1q_u8(w+i);
+      c0=vpadalq_u16(c0,vmull_u8(vget_low_u8(av),vget_low_u8(wv)));
+      c1=vpadalq_u16(c1,vmull_u8(vget_high_u8(av),vget_high_u8(wv)));}
+    s[j]=NN->b1[j]+(nnHsumU(vaddq_u32(c0,c1))-off);}}
+// so nhanh NEON voi scalar tren du lieu gia (goi sau khi NN da duoc gan); sai => NN_SIMD=false
+inline bool nnSimdCheck(){
+  unsigned x=2463534242u;int16_t as[NN_H],ao[NN_H];uint8_t a1[2*NN_H],a2[2*NN_H];int32_t s1[NN_L1],s2[NN_L1];
+  for(int t=0;t<48;t++){
+    for(int k=0;k<NN_H;k++){x^=x<<13;x^=x>>17;x^=x<<5;as[k]=(int16_t)((int)(x%900)-250);x^=x<<13;x^=x>>17;x^=x<<5;ao[k]=(int16_t)((int)(x%900)-250);}
+    nnConvScalar(as,ao,a1);nnConvNeon(as,ao,a2);if(memcmp(a1,a2,sizeof a1)!=0)return false;
+    nnL1Scalar(a1,s1);nnL1Neon(a1,s2);if(memcmp(s1,s2,sizeof s1)!=0)return false;}
+  return true;}
+#endif
 // diem theo goc nhin DO (+ = Do hon), tinh tu accumulator; stm = ben dang di (0 Do, 1 Den)
 inline double nnEvalRed(const int16_t(*acc)[NN_H],int stm){
-  uint8_t a[2*NN_H];
+  alignas(16) uint8_t a[2*NN_H];
   const int16_t*as=acc[stm],*ao=acc[stm^1];
-  for(int k=0;k<NN_H;k++){int v=as[k];a[k]=(uint8_t)(v<0?0:(v>NN_QA?NN_QA:v));v=ao[k];a[NN_H+k]=(uint8_t)(v<0?0:(v>NN_QA?NN_QA:v));}
-  int32_t s[NN_L1];for(int j=0;j<NN_L1;j++)s[j]=NN->b1[j];
-  for(int i=0;i<2*NN_H;i++){int ai=a[i];if(!ai)continue;const int8_t*w=NN->w1t+(size_t)i*NN_L1;for(int j=0;j<NN_L1;j++)s[j]+=ai*(int)w[j];}
+  int32_t s[NN_L1];
+#ifdef KAMI_NN_NEON
+  if(NN_SIMD){nnConvNeon(as,ao,a);nnL1Neon(a,s);}
+  else
+#endif
+  {nnConvScalar(as,ao,a);nnL1Scalar(a,s);}
   int32_t out=NN->b2;
   for(int j=0;j<NN_L1;j++){int z=s[j];z=z<0?0:(z>NN_QA*NN_QB?NN_QA*NN_QB:z);out+=(z>>6)*(int)NN->w2[j];}
   int64_t cp=(int64_t)out*NN->outScale/(NN_QA*NN_QB);
@@ -61,13 +121,25 @@ bool nnParse(const uint8_t*d,size_t n,NNet*&out){
   if(ver!=1||nin!=(uint32_t)NN_IN||nh!=(uint32_t)NN_H||nl1!=(uint32_t)NN_L1||osc<=0||osc>100000)return false;
   if(n!=need)return false;
   NNet*nn=new NNet();nn->outScale=osc;
-  nn->ftw=(int16_t*)malloc(sizeof(int16_t)*(size_t)NN_IN*NN_H);nn->w1t=(int8_t*)malloc((size_t)2*NN_H*NN_L1);
-  if(!nn->ftw||!nn->w1t){free(nn->ftw);free(nn->w1t);delete nn;return false;}
+  nn->ftw=(int16_t*)malloc(sizeof(int16_t)*(size_t)NN_IN*NN_H);
+  nn->w1t=(int8_t*)malloc((size_t)2*NN_H*NN_L1);
+#ifdef KAMI_NN_NEON
+  nn->w1u=(uint8_t*)malloc((size_t)2*NN_H*NN_L1);
+#endif
+  if(!nn->ftw||!nn->w1t
+#ifdef KAMI_NN_NEON
+     ||!nn->w1u
+#endif
+    ){free(nn->ftw);free(nn->w1t);free(nn->w1u);delete nn;return false;}
   const uint8_t*p=d+HDR;
   memcpy(nn->ftb,p,2*(size_t)NN_H);p+=2*(size_t)NN_H;
   memcpy(nn->ftw,p,2*(size_t)NN_IN*NN_H);p+=2*(size_t)NN_IN*NN_H;
   memcpy(nn->b1,p,4*(size_t)NN_L1);p+=4*(size_t)NN_L1;
-  memcpy(nn->w1t,p,(size_t)2*NN_H*NN_L1);p+=(size_t)2*NN_H*NN_L1;
+  memcpy(nn->w1t,p,(size_t)2*NN_H*NN_L1);
+#ifdef KAMI_NN_NEON
+  {const int8_t*src=(const int8_t*)p;for(int i=0;i<2*NN_H;i++)for(int j=0;j<NN_L1;j++)nn->w1u[(size_t)j*2*NN_H+i]=(uint8_t)((int)src[(size_t)i*NN_L1+j]+128);}
+#endif
+  p+=(size_t)2*NN_H*NN_L1;
   memcpy(nn->w2,p,2*(size_t)NN_L1);p+=2*(size_t)NN_L1;
   memcpy(&nn->b2,p,4);
   out=nn;return true;}

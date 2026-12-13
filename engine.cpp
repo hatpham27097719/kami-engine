@@ -11,6 +11,13 @@
 #include <cstdlib>
 #include "tables.inc"
 #include <cstdio>
+#if defined(__ARM_NEON) && !defined(KAMI_NN_NO_NEON)
+#include <arm_neon.h>
+#define KAMI_NN_NEON 1
+#elif defined(KAMI_NN_NEON_SHIM)
+#include "nnue_neon_shim.h"        // chi de kiem thu logic NEON tren x86 (xem nnue/nnue_neon_shim.h)
+#define KAMI_NN_NEON 1
+#endif
 #if defined(__has_include)
 #if __has_include("nnue_blob.h")
 #include "nnue_blob.h"     // mang nhung san (tao boi nnue/bin2h.py tu nnue.bin)
@@ -458,7 +465,10 @@ void init(){
 static bool nnueSwap(NNet*nn){
   std::lock_guard<std::mutex> l(g_umu);
   NNet*old=NN;NN=nn;NN_ON=true;
-  if(old){free(old->ftw);free(old->w1t);delete old;}
+#ifdef KAMI_NN_NEON
+  NN_SIMD=true;if(!nnSimdCheck())NN_SIMD=false;   // an toan: NEON lech scalar => dung scalar
+#endif
+  if(old){free(old->ftw);free(old->w1t);free(old->w1u);delete old;}
   ttWipe();age=0;forAll([](Worker&w){w.ecClear();});return true;}
 bool nnueLoadMem(const unsigned char*d,size_t n){
   if(g_active.load()>0)return false;
@@ -479,6 +489,13 @@ bool nnueActive(){return NN_ON;}
 void nnueSetLazy(int cp){NN_LZM=cp<0?0:cp;}
 int  nnueLazy(){return NN_LZM;}
 bool nnueLoaded(){return NN!=nullptr;}
+bool nnueSimd(){
+#ifdef KAMI_NN_NEON
+  return NN_SIMD;
+#else
+  return false;
+#endif
+}
 int  nnueHidden(){return NN_H;}
 // choi ngau nhien 'plies' nuoc bang make/unmake roi so accumulator tang dan voi tinh lai tu dau. Tra ve so loi (0 = dung), -1 neu chua co mang.
 int nnueSelfTest(const char*bd,bool red,int plies,unsigned seed){

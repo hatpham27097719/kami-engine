@@ -48,6 +48,7 @@ bool   nnueActive();
 void   nnueSetLazy(int cp);                                 // bien do lazy eval khi dung mang (mac dinh 250 cp; 0 = tat). Chi goi khi khong tim nuoc.
 int    nnueLazy();
 bool   nnueLoaded();
+bool   nnueSimd();                                         // true neu dang dung nhanh NEON (da qua tu kiem tra)
 int    nnueHidden();                                       // so no-ron lop an (bien dich: KAMI_NN_H, mac dinh 256)
 int    nnueSelfTest(const char* b90, bool red, int plies, unsigned seed);  // 0 = accumulator tang dan khop tinh lai
 }
