@@ -39,6 +39,13 @@ jobs:
           if [ ! -f nnue.bin ]; then echo "Khong co nnue.bin: bo qua"; exit 0; fi
           ./build/host/kami_nnue_test nnue.bin nnue/test_positions.txt | tail -1
           python3 nnue/check_net.py nnue.bin ./build/host/kami_nnue_test
+      - name: Kiem tra assembler NDK nhan lenh UDOT (dotprod)
+        id: dot
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          CXX="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang++"
+          printf '%s\n' '#include <arm_neon.h>' 'uint32x4_t f(uint32x4_t acc,uint8x16_t a,uint8x16_t b){ __asm__(".arch_extension dotprod\n\tudot %0.4s, %1.16b, %2.16b" : "+w"(acc) : "w"(a),"w"(b)); return acc; }' > dot_test.cpp
+          if "$CXX" -O2 -c dot_test.cpp -o dot_test.o; then echo "flags=" >> $GITHUB_OUTPUT; echo "UDOT: assembler OK => bat nhanh dotprod (tu nhan biet CPU luc chay)"; else echo "flags=-DKAMI_NN_NO_DOT" >> $GITHUB_OUTPUT; echo "UDOT: assembler tu choi => tat nhanh dotprod"; fi
       - name: Build .so cho Android
         run: |
           set -e
@@ -46,7 +53,7 @@ jobs:
           for ABI in arm64-v8a armeabi-v7a; do
             EXTRA=""; if [ "$ABI" = armeabi-v7a ]; then EXTRA="-DANDROID_ARM_NEON=TRUE"; fi   # bat NEON cho 32-bit
             cmake -S . -B build/$ABI -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-                  -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release $EXTRA
+                  -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="${{ steps.dot.outputs.flags }}" $EXTRA
             cmake --build build/$ABI -j
             echo "NEON cho $ABI: $(grep -c -E 'mfpu=neon|aarch64' build/$ABI/CMakeFiles/kamiengine.dir/flags.make 2>/dev/null || echo ?) (aarch64 luon co NEON; v7a can -mfpu=neon)"
             mkdir -p libs/$ABI && cp build/$ABI/libkamiengine.so libs/$ABI/
