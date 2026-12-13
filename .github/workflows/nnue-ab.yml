@@ -1,0 +1,28 @@
+name: NNUE - so sanh A/B (vd. bien do lazy eval)
+# Dau 2 cau hinh voi cung ma nguon engine. "-" = ham tay cu; "file.bin,lz=N" = mang trong repo, lz = bien do lazy eval (0 = tat).
+# Mac dinh: mang hien tai khong lazy (A) voi lazy 250 (B). Elo(B - A) duong ro => B tot hon.
+on:
+  workflow_dispatch:
+    inputs:
+      a:     {description: "Cau hinh A", default: "nnue.bin,lz=0"}
+      b:     {description: "Cau hinh B", default: "nnue.bin,lz=250"}
+      games: {description: "So van", default: "300"}
+      ms:    {description: "ms moi nuoc", default: "200"}
+jobs:
+  ab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Dau thu
+        env:
+          A: ${{ github.event.inputs.a }}
+          B: ${{ github.event.inputs.b }}
+          GAMES: ${{ github.event.inputs.games }}
+          MS: ${{ github.event.inputs.ms }}
+        run: |
+          python3 nnue/arena.py --a "$A" --b "$B" --games "$GAMES" --ms "$MS" --out ab_result.txt
+          cat ab_result.txt >> $GITHUB_STEP_SUMMARY
