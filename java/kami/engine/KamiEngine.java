@@ -10,7 +10,7 @@ package kami.engine;
  *  - GOI search() TREN LUONG NEN (Thread), KHONG goi tren UI thread. stop() goi duoc tu luong khac.
  */
 public final class KamiEngine {
-    public static final String VERSION = "v21";
+    public static final String VERSION = "v23";
     private static boolean loaded = false;
     private static boolean ok = false;
 
@@ -108,10 +108,16 @@ public final class KamiEngine {
     /** Goi y mac dinh theo so nhan cua may. */
     public static int defaultThreads() { return Math.max(1, Math.min(4, Runtime.getRuntime().availableProcessors() - 1)); }
     public static void clearHash() { if (ok) nTtClear(); }
-    /** Nap mang NNUE (file kami.nnue do train.py xuat) va bat; tra ve true neu da bat. Khong goi khi dang tim kiem. Neu that bai engine van dung ham danh gia viet tay. */
-    public static boolean enableNnue(String path) { return ok && nNnueLoad(path) && nNnueEnable(true); }
-    public static void disableNnue() { if (ok) nNnueEnable(false); }
-    public static boolean nnueActive() { return ok && nNnueActive(); }
+
+    // ---- (v23) NNUE ----
+    /** Nap mang NNUE tu file nnue.bin (vd. da chep tu assets ra getFilesDir()). Tra ve true neu nap + bat duoc. Goi khi KHONG dang tim nuoc. */
+    public static boolean loadNnue(String path) { return ok && path != null && nLoadNnue(path); }
+    /** Bat/tat danh gia bang mang (tat = dung ham danh gia tay cu). false neu chua co mang hoac dang tim nuoc. */
+    public static boolean setNnue(boolean on) { return ok && nSetNnue(on ? 1 : 0); }
+    /** true neu da co mang (nhung san trong .so hoac da loadNnue). */
+    public static boolean nnueLoaded() { return ok && (nNnueState() & 1) != 0; }
+    /** true neu engine dang danh gia bang mang. */
+    public static boolean nnueActive() { return ok && (nNnueState() & 2) != 0; }
     public static void clearHeuristics() { if (ok) nClearHeur(); }
     /** nd: 1 = che do ponder/khong lao hoa lich su; x, open, xs: bat/tat thanh phan danh gia (-1 = giu nguyen). */
     public static void setFlags(int nd, int x, int open, int xs) { if (ok) nSetFlags(nd, x, open, xs); }
@@ -330,9 +336,6 @@ public final class KamiEngine {
 
     private static native double[] nSearchW(int wid, String board, boolean red, int[] moves, int maxD, int capMs, int ply);
     private static native void nResetStop();
-    private static native boolean nNnueLoad(String path);
-    private static native boolean nNnueEnable(boolean on);
-    private static native boolean nNnueActive();
     private static native long[] nPosInfo(String board, boolean red);
     private static native void nInit();
     private static native void nSetFlags(int nd, int x, int open, int xs);
@@ -350,4 +353,7 @@ public final class KamiEngine {
     private static native long nPerft(String board, boolean red, int d);
     private static native double nEval(String board, boolean red, int ply, int chk);
     private static native double nEvalRed(String board, int ply);
+    private static native boolean nLoadNnue(String path);
+    private static native boolean nSetNnue(int on);
+    private static native int nNnueState();
 }
