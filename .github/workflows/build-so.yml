@@ -1,5 +1,5 @@
 name: build-so
-# Build libkamiengine.so (arm64-v8a + armeabi-v7a) cho app Kami v23 (engine C++ + NNUE tuy chon).
+# Build libkamiengine.so (arm64-v8a + armeabi-v7a) cho app Kami v22-nnue (engine C++ + NNUE tuy chon).
 # Neu thu muc du an nam trong thu muc con cua repo: sua "working-directory: ." thanh "working-directory: ten-thu-muc".
 on:
   workflow_dispatch:
