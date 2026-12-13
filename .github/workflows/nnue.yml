@@ -1,0 +1,136 @@
+name: NNUE - sinh du lieu, huan luyen, so sanh
+# 1 lan chay = 1 "vong": nhieu may sinh du lieu tu dau (song song) -> huan luyen -> dau thu voi ban hien tai.
+# Ket qua: artifact "nnue-result" (nnue.bin). Neu Elo duong ro: upload nnue.bin vao GOC repo => build-so tu chay va nhung mang vao .so.
+# Vong 1: use_net=false (dung ham danh gia tay lam thay). Vong 2+: use_net=true (mang trong repo tu sinh du lieu tot hon).
+on:
+  workflow_dispatch:
+    inputs:
+      shards:        {description: "So may sinh du lieu chay song song (1-12)", default: "6"}
+      minutes:       {description: "So phut moi may sinh du lieu (toi da 300)", default: "120"}
+      depth:         {description: "Do sau tim kiem khi sinh du lieu (8 la hop ly)", default: "8"}
+      use_net:       {description: "true = dung nnue.bin trong repo de sinh du lieu va lam moc so sanh; false = ham tay cu", default: "false"}
+      prev_run:      {description: "(tuy chon) ID lan chay NNUE truoc de GOP them du lieu cu (con han luu 30 ngay)", default: ""}
+      train_minutes: {description: "Thoi gian huan luyen (phut, toi da 320)", default: "180"}
+      epochs:        {description: "So epoch toi da", default: "40"}
+      resume:        {description: "true = huan luyen tiep tu nnue/ckpt.pt (neu co) thay vi tu dau", default: "false"}
+      match_games:   {description: "So van dau thu cuoi", default: "200"}
+      match_ms:      {description: "Thoi gian moi nuoc khi dau thu (ms)", default: "200"}
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.p.outputs.list }}
+    steps:
+      - id: p
+        run: |
+          N=${{ github.event.inputs.shards }}
+          [ "$N" -gt 12 ] && N=12
+          [ "$N" -lt 1 ] && N=1
+          echo "list=$(python3 -c "import json;print(json.dumps(list(range(1,$N+1))))")" >> $GITHUB_OUTPUT
+
+  gen:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.list) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bien dich kami_gen
+        run: g++ -O3 -ffp-contract=off -std=c++17 -pthread nnue/gen.cpp engine.cpp -o kami_gen
+      - name: Sinh du lieu
+        env:
+          MINUTES: ${{ github.event.inputs.minutes }}
+          DEPTH: ${{ github.event.inputs.depth }}
+          USE_NET: ${{ github.event.inputs.use_net }}
+          SHARD: ${{ matrix.shard }}
+          RUN: ${{ github.run_number }}
+        run: |
+          if [ "$USE_NET" = "true" ] && [ -f nnue.bin ]; then NET="--nnue nnue.bin"; else NET="--hce"; fi
+          echo "nhan danh gia: $NET | $(nproc) tien trinh"
+          mkdir -p data
+          for i in $(seq 1 $(nproc)); do
+            ./kami_gen --out data/s${SHARD}_p$i.bin --minutes "$MINUTES" --depth "$DEPTH" --seed $((RUN*1000 + SHARD*50 + i)) $NET --hash 16 &
+          done
+          wait
+          ls -l data
+          gzip -9 data/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data-${{ matrix.shard }}
+          path: data/*.gz
+          retention-days: 30
+
+  train:
+    needs: gen
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cai PyTorch (CPU)
+        run: |
+          pip install numpy
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: data-*
+          path: data
+          merge-multiple: true
+      - name: Du lieu cu (tuy chon)
+        if: ${{ github.event.inputs.prev_run != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: data-*
+          path: data_prev
+          merge-multiple: true
+          run-id: ${{ github.event.inputs.prev_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Huan luyen
+        env:
+          TM: ${{ github.event.inputs.train_minutes }}
+          EPOCHS: ${{ github.event.inputs.epochs }}
+          RESUME: ${{ github.event.inputs.resume }}
+        run: |
+          INIT=""; if [ "$RESUME" = "true" ] && [ -f nnue/ckpt.pt ]; then INIT="--init nnue/ckpt.pt"; fi
+          ls -l data | head; du -sh data
+          python3 nnue/train.py --data "data/*.gz" "data_prev/*.gz" --out out --minutes "$TM" --epochs "$EPOCHS" $INIT
+          echo '```' >> $GITHUB_STEP_SUMMARY; tail -n 25 out/train_log.txt >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY
+      - name: Kiem tra C++ khop numpy
+        run: |
+          g++ -O2 -std=c++17 -pthread nnue/nnue_test.cpp engine.cpp -o nnue_test
+          python3 nnue/check_net.py out/nnue.bin ./nnue_test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nnue-result
+          path: |
+            out/nnue.bin
+            out/ckpt.pt
+            out/train_log.txt
+
+  match:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: nnue-result
+          path: out
+      - name: Dau thu mang moi voi ban hien tai
+        env:
+          GAMES: ${{ github.event.inputs.match_games }}
+          MS: ${{ github.event.inputs.match_ms }}
+          USE_NET: ${{ github.event.inputs.use_net }}
+        run: |
+          if [ "$USE_NET" = "true" ] && [ -f nnue.bin ]; then BASE=nnue.bin; else BASE=-; fi
+          echo "Moc (A) = $BASE"
+          python3 nnue/arena.py --a "$BASE" --b out/nnue.bin --games "$GAMES" --ms "$MS" --out match_result.txt
+          cat match_result.txt >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "Chi giu mang moi neu Elo(B - A) duong va lon hon ~2 lan sai so. Giu: upload out/nnue.bin vao GOC repo (ten nnue.bin)." >> $GITHUB_STEP_SUMMARY
