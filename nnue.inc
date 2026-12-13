@@ -7,6 +7,9 @@
 #define KAMI_NN_H 256
 #endif
 const int NN_IN=1260, NN_H=KAMI_NN_H, NN_L1=32, NN_QA=255, NN_QB=64;
+#ifndef KAMI_NN_LZM
+#define KAMI_NN_LZM 250
+#endif
 const int NN_CLAMP=4000;                       // gioi han diem mang (cp), doi xung
 static_assert(NN_QB==64,"nnEval dung >>6");
 struct NNet{
@@ -16,6 +19,8 @@ struct NNet{
   int8_t*  w1t=nullptr;                        // [2*NN_H][NN_L1]
 };
 NNet* NN=nullptr; bool NN_ON=false;
+int NN_LZM=KAMI_NN_LZM;                       // bien do "lazy eval" khi dung mang (cp); 0 = tat. Xem evL.
+struct NNDelta{int16_t f,t,pc,cp;};            // nuoc di can ap vao accumulator (cap nhat luoi: chi khi can danh gia)
 int16_t FI[2][16][90];
 struct FiInit{FiInit(){
   for(int c=0;c<2;c++)for(int code=0;code<16;code++)for(int sq=0;sq<90;sq++){

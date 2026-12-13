@@ -129,10 +129,13 @@ struct Worker {
   int32_t MVS[MAXP*MS], SCS[MAXP*MS], HT[16*90], KL[MAXP*2], QL[MAXP*64];
   int KL0=0,KL1=0;
   double OPA=0,OPB=0;
-  int16_t ACC[MAXP+3][2][NN_H]; int an=0;   // (v23) accumulator NNUE theo do sau make/unmake
+  int16_t ACC[MAXP+3][2][NN_H]; int an=0;   // (v23) accumulator NNUE theo do sau make/unmake (cap nhat luoi)
+  NNDelta ND_[MAXP+3]; bool AV[MAXP+3];
+  void nnEnsure(){if(AV[an])return;int k=an;while(!AV[k])k--;
+    for(int i=k+1;i<=an;i++){nnMake(ACC[i-1],ACC[i],ND_[i].f,ND_[i].t,ND_[i].pc,ND_[i].cp);AV[i]=true;}}
 void mk(int m,int ply){
   int f=m&127,t=m>>7,pc=B[f],cp=B[t],s=pc>>3,pk=pc*90; double sg=s?-1:1;
-  if(NN_ON){nnMake(ACC[an],ACC[an+1],f,t,pc,cp);an++;}
+  if(NN_ON){an++;ND_[an]=NNDelta{(int16_t)f,(int16_t)t,(int16_t)pc,(int16_t)cp};AV[an]=false;}
   uCap[ply]=cp;uH1[ply]=H1;uH2[ply]=H2;uMat[ply]=mat;uMatD[ply]=matD;uAtt[ply]=att;uMat2[ply]=mat2;
   H1^=Z1[pk+f]^Z1[pk+t]^ZS1;H2^=Z2[pk+f]^Z2[pk+t]^ZS2;
   mat+=sg*(PSTv[pk+t]-PSTv[pk+f]);mat2+=sg*(DPT[pk+t]-DPT[pk+f]);
@@ -180,7 +183,7 @@ double openTerms(){
   if(OPB>0){v+=(double)(-(rN*16+rR*8)-(-bN*16-bR*8))*OPB;}
   return v;}
 double evalRed(){
-  if(NN_ON)return nnEvalRed(ACC[an],STM);
+  if(NN_ON){nnEnsure();return nnEvalRed(ACC[an],STM);}
   double tt=att>=12?1:att/12.0,sc=mat+matD*tt,mob=0,x=0;
   bool LATE=OPA==0&&OPB==0;
   double cOpen=OPA>0?(0.20+0.80*(1-OPA)):1;
@@ -214,7 +217,9 @@ void ecClear(){memset(EC1,0,sizeof EC1);memset(EC2,0,sizeof EC2);}
 double evC(){int i=H1&ECM;if(EC1[i]==H1&&EC2[i]==H2&&H2!=0)return ECV[i];double v=evalRed();EC1[i]=H1;EC2[i]=H2;ECV[i]=v;return v;}
 double evS(bool chk){double e=XON?evC():evalRed();if(STM==0){if(chk)e-=80;return e;}if(chk)e+=80;return -e;}
 double fastS(){double tt=att>=12?1:att/12.0,e=mat+matD*tt;return STM==0?e:-e;}
-double evL(double al,double be){if(!NN_ON&&OPA==0&&OPB==0){double tt=att>=12?1:att/12.0,e=mat+matD*tt,s0=STM==0?e:-e;if(s0-LZM>=be||s0+LZM<=al)return s0;}return evS(false);}
+double evL(double al,double be){
+  if(NN_ON){if(NN_LZM>0){double tt=att>=12?1:att/12.0,e=mat+matD*tt,s0=STM==0?e:-e;if(s0-NN_LZM>=be||s0+NN_LZM<=al)return s0;}return evS(false);}
+  if(OPA==0&&OPB==0){double tt=att>=12?1:att/12.0,e=mat+matD*tt,s0=STM==0?e:-e;if(s0-LZM>=be||s0+LZM<=al)return s0;}return evS(false);}
 int64_t NC=0,T0=0,CAP=5000; bool ABORT=false; int capf=0,RN0=0; bool REPON=false;
 int32_t RCL[1200];
 // rep arrays (copy of caller's)
@@ -333,7 +338,7 @@ void setup(const char*bd,bool red){
     double sg=s?-1:1;mat+=sg*(EVEx[code]+PSTv[code*90+sq]);mat2+=sg*DPT[code*90+sq];matD+=sg*EVDx[code];
     if(t==1||t==2||t==6)att++;
     if(t==5)kingSq[s]=sq;}
-  an=0;if(NN_ON)nnRefresh(B,ACC[0]);}
+  an=0;if(NN_ON){nnRefresh(B,ACC[0]);AV[0]=true;}}
 void setPly(){double na=std::max(0.0,std::min(1.0,(22-g_ply)/22.0)),nb=std::max(0.0,std::min(1.0,(20-g_ply)/20.0));if(na!=OPA||nb!=OPB){OPA=na;OPB=nb;ecClear();}}
 void repPrep(){RN0=_REPN;REPON=_REPON;if(!_REPON)return;for(int j=0;j<=_REPN;j++)RCL[j]=_RCP[j]==1?j:(j>0?RCL[j-1]:0);}
 void ctx(int ply,const Rep*rep){
@@ -471,6 +476,8 @@ bool nnueEnable(bool on){
   std::lock_guard<std::mutex> l(g_umu);
   NN_ON=on;ttWipe();age=0;forAll([](Worker&w){w.ecClear();});return true;}
 bool nnueActive(){return NN_ON;}
+void nnueSetLazy(int cp){NN_LZM=cp<0?0:cp;}
+int  nnueLazy(){return NN_LZM;}
 bool nnueLoaded(){return NN!=nullptr;}
 int  nnueHidden(){return NN_H;}
 // choi ngau nhien 'plies' nuoc bang make/unmake roi so accumulator tang dan voi tinh lai tu dau. Tra ve so loi (0 = dung), -1 neu chua co mang.
@@ -485,7 +492,7 @@ int nnueSelfTest(const char*bd,bool red,int plies,unsigned seed){
     for(int i=0;i<n&&c<200;i++){int m=w->MVS[p*MS+i];w->mk(m,p);if(!w->inChk(s))cand[c++]=m;w->um(m,p);}
     if(!c)break;
     x=x*1664525u+1013904223u;int m=cand[(x>>8)%c];w->mk(m,p);st.push_back(m);
-    nnRefresh(w->B,chk);if(memcmp(chk,w->ACC[w->an],sizeof chk)!=0)bad++;}
+    if(p%3==2){w->nnEnsure();nnRefresh(w->B,chk);if(memcmp(chk,w->ACC[w->an],sizeof chk)!=0)bad++;}}
   for(int p=(int)st.size()-1;p>=0;p--)w->um(st[p],p);
   nnRefresh(w->B,chk);if(w->an!=0||memcmp(chk,w->ACC[0],sizeof chk)!=0)bad++;
   delete w;NN_ON=sv;return bad;}
