@@ -1,11 +1,11 @@
-name: NNUE - so sanh A/B (vd. bien do lazy eval)
+name: NNUE - so sanh A/B (mang voi ham tay, hoac 2 cau hinh bat ky)
 # Dau 2 cau hinh voi cung ma nguon engine. "-" = ham tay cu; "file.bin,lz=N" = mang trong repo, lz = bien do lazy eval (0 = tat).
-# Mac dinh: mang hien tai khong lazy (A) voi lazy 250 (B). Elo(B - A) duong ro => B tot hon.
+# Mac dinh: ham tay cu (A) voi mang nnue.bin trong repo (B). Elo(B - A) duong ro => B tot hon.
 on:
   workflow_dispatch:
     inputs:
-      a:     {description: "Cau hinh A", default: "nnue.bin,lz=0"}
-      b:     {description: "Cau hinh B", default: "nnue.bin,lz=250"}
+      a:     {description: "Cau hinh A", default: "-"}
+      b:     {description: "Cau hinh B", default: "nnue.bin"}
       games: {description: "So van", default: "300"}
       ms:    {description: "ms moi nuoc", default: "200"}
 jobs:

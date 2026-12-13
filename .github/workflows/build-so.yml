@@ -29,10 +29,14 @@ jobs:
           ./build/host/kami_test tools/ref_d9.txt
           ./build/host/kami_test tools/ref_rep.txt
           ./build/host/kami_mt tools/ref_d9.txt 300
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Cai numpy (cho buoc kiem tra mang)
+        run: python3 -m pip install numpy
       - name: Kiem tra mang NNUE (C++ phai khop numpy)
         run: |
           if [ ! -f nnue.bin ]; then echo "Khong co nnue.bin: bo qua"; exit 0; fi
-          pip install numpy
           ./build/host/kami_nnue_test nnue.bin nnue/test_positions.txt | tail -1
           python3 nnue/check_net.py nnue.bin ./build/host/kami_nnue_test
       - name: Build .so cho Android
@@ -40,9 +44,11 @@ jobs:
           set -e
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
           for ABI in arm64-v8a armeabi-v7a; do
+            EXTRA=""; if [ "$ABI" = armeabi-v7a ]; then EXTRA="-DANDROID_ARM_NEON=TRUE"; fi   # bat NEON cho 32-bit
             cmake -S . -B build/$ABI -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-                  -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release
+                  -DANDROID_ABI=$ABI -DANDROID_PLATFORM=android-21 -DCMAKE_BUILD_TYPE=Release $EXTRA
             cmake --build build/$ABI -j
+            echo "NEON cho $ABI: $(grep -c -E 'mfpu=neon|aarch64' build/$ABI/CMakeFiles/kamiengine.dir/flags.make 2>/dev/null || echo ?) (aarch64 luon co NEON; v7a can -mfpu=neon)"
             mkdir -p libs/$ABI && cp build/$ABI/libkamiengine.so libs/$ABI/
           done
       - name: Kiem tra ham JNI
