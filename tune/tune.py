@@ -19,14 +19,15 @@ def build(src_a=None, src_b=None):
     src = {"a": src_a or ENG, "b": src_b or ENG}      # a = ben A (mac dinh engine goc), b = ben B
     for d in ("a", "b"):
         os.makedirs(os.path.join(HERE, d), exist_ok=True)
-        for f in ("engine.cpp", "engine.h", "tables.inc"):
+        for f in ("engine.cpp", "engine.h", "tables.inc", "nnue.inc"):      # nnue.inc chi co tu v23 (ban match/ cu khong co)
+            if f == "nnue.inc" and not os.path.exists(os.path.join(src[d], f)): continue
             shutil.copy(os.path.join(src[d], f), os.path.join(HERE, d, f))
     with open(os.path.join(HERE, "b", "engine.h"), "a") as f: f.write("\n// b\n")   # trinh bien coi 2 file giong het la 1
     flags = "-O3 -ffp-contract=off -std=c++17 -pthread -DKAMI_TT_BITS=20 -DKAMI_TUNE".split()
     def sh(cmd): subprocess.check_call(cmd, cwd=HERE)
     sh(["g++"] + flags + ["-c", "-Dkami=kamiA", "-I", "a", "a/engine.cpp", "-o", "a.o"])
     sh(["g++"] + flags + ["-c", "-Dkami=kamiB", "-I", "b", "b/engine.cpp", "-o", "b.o"])
-    sh(["g++", "-O3", "-std=c++17", "-pthread", "-DKAMI_TUNE"] + (["-DKAMI_HAVE_NNUE"] if os.environ.get("KNN") else []) + ["tgame.cpp", "a.o", "b.o", "-o", "tgame"])
+    sh(["g++", "-O3", "-std=c++17", "-pthread", "-DKAMI_TUNE", "tgame.cpp", "a.o", "b.o", "-o", "tgame"])
     print("bien dich xong")
 
 def wfile(path, th): open(path, "w").write(" ".join("%.6f" % x for x in th))
