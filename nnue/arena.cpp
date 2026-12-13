@@ -26,8 +26,9 @@ struct E_##NSN { \
 MAKE(kamiA) MAKE(kamiB)
 static void apply(string&b,int m){int f=m&127,t=m>>7;b[t]=b[f];b[f]='.';}
 int main(int argc,char**argv){
-  if(argc<6){fprintf(stderr,"dung: tgame so_van ms seed pA pB\n");return 2;}
+  if(argc<6){fprintf(stderr,"dung: arena so_van ms seed A B [thoi_gian_A_phan_tram]\n");return 2;}
   int games=atoi(argv[1]),cap=atoi(argv[2]),seed=atoi(argv[3]),rnd=6;
+  int capA=cap;if(argc>6)capA=(int)((long long)cap*atoi(argv[6])/100);   // (tuy chon) A duoc nhieu/it thoi gian hon: phan tram so voi B
   E_kamiA::init(argv[4]);E_kamiB::init(argv[5]);
   std::mt19937 rng(seed);int W=0,D=0,L=0;string opB;bool opRed=true;
   for(int g=0;g<games;g++){
@@ -39,7 +40,7 @@ int main(int argc,char**argv){
     for(int p=0;p<220;p++){
       int mv[200];int n=E_kamiA::legal(b.c_str(),red,mv);bool aMoves=(red==aRed);
       if(!n){res=aMoves?-1:1;break;}
-      double sc=0;int m=aMoves?E_kamiA::go(b.c_str(),red,mv,n,cap,ply,(int)H1.size(),H1.data(),H2.data(),CH.data(),CP.data(),sc)
+      double sc=0;int m=aMoves?E_kamiA::go(b.c_str(),red,mv,n,capA,ply,(int)H1.size(),H1.data(),H2.data(),CH.data(),CP.data(),sc)
                               :E_kamiB::go(b.c_str(),red,mv,n,cap,ply,(int)H1.size(),H1.data(),H2.data(),CH.data(),CP.data(),sc);
       if(!m){res=aMoves?-1:1;break;}
       int&st=aMoves?stA:stB; st=(sc>=700)?st+1:0; if(st>=4){res=aMoves?1:-1;break;}   // xu thang: 4 nuoc lien tiep tu thay hon >= 7 tot
