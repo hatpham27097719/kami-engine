@@ -47,3 +47,4 @@ static inline uint32x2_t vget_high_u32(uint32x4_t a){uint32x2_t r;r.v[0]=a.v[2];
 static inline uint32x2_t vadd_u32(uint32x2_t a,uint32x2_t b){uint32x2_t r;r.v[0]=a.v[0]+b.v[0];r.v[1]=a.v[1]+b.v[1];return r;}
 static inline uint32x2_t vpadd_u32(uint32x2_t a,uint32x2_t b){uint32x2_t r;r.v[0]=a.v[0]+a.v[1];r.v[1]=b.v[0]+b.v[1];return r;}
 static inline uint32_t vget_lane_u32(uint32x2_t a,int l){return a.v[l];}
+static inline uint8x16_t vdupq_n_u8(uint8_t x){uint8x16_t r;for(int i=0;i<16;i++)r.v[i]=x;return r;}

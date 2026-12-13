@@ -1,4 +1,4 @@
-# NNUE cho Kami (v23)
+# NNUE cho Kami (v22-nnue)
 
 Thay **hàm đánh giá** (`evalRed`: vật chất, PST, mobility, an toàn tướng, 21 hệ số tune) bằng một mạng nhỏ.
 Search, bảng băm, luật lặp nước, JNI, `KamiEngine.java`, BOOK1/Book Học **giữ nguyên**. Không có mạng thì engine tự dùng hàm đánh giá cũ (kết quả giống hệt v21, đã kiểm).
@@ -43,5 +43,5 @@ python3 nnue/arena.py --a - --b out/nnue.bin --games 100 --ms 100   # "-" = hàm
 ## Lưu ý trung thực
 - `train.py` (phần PyTorch) **chưa chạy thử trong môi trường soạn gói** (không có torch ở đó). Các phần còn lại đã chạy: C++ ↔ numpy khớp từng điểm, accumulator tăng dần, đọc/ghi dữ liệu, lượng tử hoá, search/arena với mạng. Nếu lần đầu chạy `train` lỗi, gửi log để sửa.
 - Mạng chưa được huấn luyện thì **không có Elo nào để báo**. Con số chỉ có sau bước `match`.
-- Tốc độ: mạng dày (nhiều nơ-ron bật) chậm hơn hàm tay mỗi node; đo thấy x86 thử nghiệm từ ~0,9× đến ~0,25× tốc độ node tuỳ mạng (mạng ngẫu nhiên là trường hợp xấu nhất). Chưa đo được trên ARM: cần đo trên máy thật bằng bảng đo tốc độ trong app, bật/tắt `setNnue`.
+- Tốc độ: bản v22-nnue đầu tiên chỉ đạt ~35% tốc độ node của hàm tay trên điện thoại. Đã thử và **bỏ**: lazy eval cho mạng (đo A/B 300 ván: lz=250 thua 71 Elo, lz=400 thua 40 Elo) nên mặc định `lz=0` (tắt; vẫn chỉnh được bằng `nnueSetLazy` / `nnue.bin,lz=N` trong arena). Đã giữ: accumulator chỉ cập nhật khi cần chấm điểm. Đo trên x86 cho thấy ~90% thời gian chấm điểm nằm ở lớp 512→32, nên v22-nnue viết lại lớp này bằng NEON (tích vô hướng u8×u8 với trọng số +128, kết quả **giống hệt từng bit** nhánh scalar). Trên arm64 có thêm nhánh **UDOT (dotprod)**: tự nhận biết CPU lúc chạy (`getauxval`), 16 phép nhân-cộng mỗi lệnh. Khi nạp mạng, engine tự so từng nhánh với scalar trên dữ liệu ngẫu nhiên; lệch thì lùi một bậc (UDOT → NEON → scalar). `KamiEngine.nnueSimdLevel()` trả 0 = scalar, 1 = NEON, 2 = NEON + UDOT. Nhánh NEON chỉ kiểm thử được bằng bộ giả lập `nnue/nnue_neon_shim.h` trên x86 (bit-exact với numpy), chưa chạy trên thiết bị ARM thật trước khi đo ở app.
 - Các hằng số trong search (futility, null-move, aspiration, QDELTA) vẫn là giá trị cũ; có thể cần chỉnh lại sau khi có mạng thật.
