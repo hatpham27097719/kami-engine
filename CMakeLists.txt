@@ -21,6 +21,8 @@ else()
   add_executable(kami_mt engine.cpp mt_test.cpp)
   # (v22-nnue) NNUE: sinh du lieu tu dau + kiem thu mang
   add_executable(kami_gen engine.cpp nnue/gen.cpp)
+  add_executable(kami_import engine.cpp nnue/import_games.cpp)
+  target_link_libraries(kami_import Threads::Threads)
   add_executable(kami_nnue_test engine.cpp nnue/nnue_test.cpp)
   target_link_libraries(kami_gen Threads::Threads)
   target_link_libraries(kami_nnue_test Threads::Threads)

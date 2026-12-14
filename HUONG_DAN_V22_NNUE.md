@@ -25,4 +25,5 @@ Chú ý: nếu thay `KamiEngine.java` mới thì nên thay luôn `jni_bridge.cpp
 - Tắt mạng để so sánh: `kami.engine.KamiEngine.setNnue(false)` (chỉ gọi khi không đang tìm nước).
 
 ## Vòng huấn luyện tiếp theo
+**Xem `HUONG_DAN_CHAY_VONG.md`** (cài đặt chuẩn, cách đọc kết quả, sự cố thường gặp, nhập kho ván cờ). Tóm tắt:
 Actions → `NNUE - sinh du lieu, huan luyen, so sanh` với `use_net=true`. Tải `nnue-result`, nếu bước đấu thử cho Elo dương rõ thì upload `nnue.bin` mới vào gốc repo (`build-so` tự chạy).
