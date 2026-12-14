@@ -12,9 +12,9 @@ on:
       prev_run:      {description: "(tuy chon) ID lan chay NNUE truoc de GOP them du lieu cu (con han luu 30 ngay)", default: ""}
       train_minutes: {description: "Thoi gian huan luyen (phut, toi da 320)", default: "180"}
       epochs:        {description: "So epoch toi da", default: "40"}
-      resume:        {description: "true = huan luyen tiep tu nnue/ckpt.pt (neu co) thay vi tu dau", default: "false"}
       match_games:   {description: "So van dau thu cuoi", default: "200"}
       match_ms:      {description: "Thoi gian moi nuoc khi dau thu (ms)", default: "200"}
+      games:         {description: "(tuy chon) Kho van co trong repo de nhap vao du lieu, vd. games/*.txt (de trong = khong nhap)", default: ""}
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -63,8 +63,42 @@ jobs:
           path: data/*.gz
           retention-days: 30
 
+  importdata:
+    if: ${{ github.event.inputs.games != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - name: Bien dich kami_import
+        run: g++ -O3 -ffp-contract=off -std=c++17 -pthread nnue/import_games.cpp engine.cpp -o kami_import
+      - name: Nhap kho van co
+        env:
+          GAMES: ${{ github.event.inputs.games }}
+          DEPTH: ${{ github.event.inputs.depth }}
+          REPEAT: "3"          # nhan ban du lieu kho van (sua so nay neu muon tang/giam trong luong so voi du lieu tu dau)
+          USE_NET: ${{ github.event.inputs.use_net }}
+        run: |
+          FILES=$(ls $GAMES 2>/dev/null || true)
+          if [ -z "$FILES" ]; then echo "KHONG tim thay file van nao khop: $GAMES"; exit 1; fi
+          echo "File van: $FILES"
+          if [ "$USE_NET" = "true" ] && [ -f nnue.bin ]; then NET="--nnue nnue.bin"; else NET="--hce"; fi
+          P=$(nproc); mkdir -p data
+          for i in $(seq 0 $((P-1))); do
+            ./kami_import --out data/imp_p$i.bin --depth "$DEPTH" --repeat "$REPEAT" --shard $i --nshards $P $NET --hash 16 $FILES &
+          done
+          wait
+          ls -l data
+          if [ -z "$(find data -name '*.bin' -size +0)" ]; then echo "Khong sinh ra du lieu: kiem tra dinh dang van co"; exit 1; fi
+          gzip -9 data/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: data-import
+          path: data/*.gz
+          retention-days: 30
+
   train:
-    needs: gen
+    needs: [gen, importdata]
+    if: ${{ !cancelled() && needs.gen.result == 'success' && (needs.importdata.result == 'success' || needs.importdata.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -94,11 +128,9 @@ jobs:
         env:
           TM: ${{ github.event.inputs.train_minutes }}
           EPOCHS: ${{ github.event.inputs.epochs }}
-          RESUME: ${{ github.event.inputs.resume }}
         run: |
-          INIT=""; if [ "$RESUME" = "true" ] && [ -f nnue/ckpt.pt ]; then INIT="--init nnue/ckpt.pt"; fi
           ls -l data | head; du -sh data
-          python3 nnue/train.py --data "data/*.gz" "data_prev/*.gz" --out out --minutes "$TM" --epochs "$EPOCHS" $INIT
+          python3 nnue/train.py --data "data/*.gz" "data_prev/*.gz" --out out --minutes "$TM" --epochs "$EPOCHS"
           echo '```' >> $GITHUB_STEP_SUMMARY; tail -n 25 out/train_log.txt >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY
       - name: Kiem tra C++ khop numpy
         run: |
