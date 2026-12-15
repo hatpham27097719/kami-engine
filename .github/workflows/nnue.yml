@@ -146,6 +146,8 @@ jobs:
 
   match:
     needs: train
+    # Phai co dieu kien nay: neu job importdata bi bo qua (khong dung kho van), GitHub se bo qua luon moi job phia sau no, ke ca match.
+    if: ${{ !cancelled() && needs.train.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
