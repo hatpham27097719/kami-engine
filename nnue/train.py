@@ -41,27 +41,30 @@ class KamiNet(nn.Module):
         self.l1.weight.clamp_(-W_L1, W_L1)
         self.l2.weight.clamp_(-8.0, 8.0)
 
-def export_q(model, K):
+def export_q(model, K, qfmt=2):
     g = lambda t: t.detach().cpu().numpy().astype(np.float64)
-    return R.quantize(g(model.ft.weight)[:R.NN_IN], g(model.ftb), g(model.l1.weight), g(model.l1.bias),
-                      g(model.l2.weight)[0], float(model.l2.bias.item()), K)
+    f = R.quantize2 if qfmt == 2 else R.quantize          # v2 mac dinh: luong tu hoa min hon, cung toc do
+    return f(g(model.ft.weight)[:R.NN_IN], g(model.ftb), g(model.l1.weight), g(model.l1.bias),
+             g(model.l2.weight)[0], float(model.l2.bias.item()), K)
 
 def int_eval_batch(q, fs, fo):
-    """Tinh diem nguyen (cp, goc nhin ben dang di) cho lo dac trung, dung dung so hoc cua C++."""
-    h = q["H"]
+    """Tinh diem nguyen (cp, goc nhin ben dang di) cho lo dac trung, dung dung so hoc cua C++ (v1 va v2)."""
+    q = R.unify(q)
+    h = q["H"]; sh = q["ft_shift"]; half = (1 << (sh - 1)) if sh else 0
     ftw = np.vstack([q["ftw"].astype(np.int64), np.zeros((1, h), np.int64)])
+    m1 = q["m1"].astype(np.int64); c1 = q["c1"].astype(np.int64); w2u = q["w2u"].astype(np.int64)
     res = []; over = 0
     for i in range(0, len(fs), 512):
         s = q["ftb"].astype(np.int64) + ftw[fs[i:i + 512]].sum(1)
         o = q["ftb"].astype(np.int64) + ftw[fo[i:i + 512]].sum(1)
         over += int(((np.abs(s) > 32767) | (np.abs(o) > 32767)).sum())
         s = ((s + 32768) % 65536 - 32768); o = ((o + 32768) % 65536 - 32768)
-        a = np.clip(np.concatenate([s, o], 1), 0, R.QA)
-        s1 = q["b1"].astype(np.int64) + a @ q["w1t"].astype(np.int64)
-        z = np.clip(s1, 0, R.QA * R.QB) >> 6
-        out = int(q["b2"]) + (z * q["w2"].astype(np.int64)).sum(1)
+        a = np.clip((np.concatenate([s, o], 1) + half) >> sh, 0, R.QA)
+        t = a @ q["w1t"].astype(np.int64)
+        z = np.clip((t * m1 + c1) >> R.SH, 0, R.QA)
+        out = int(q["b2u"]) + (z * w2u).sum(1)
         x = out * q["out_scale"]
-        cp = np.abs(x) // (R.QA * R.QB) * np.where(x >= 0, 1, -1)
+        cp = np.abs(x) // (R.QA * R.W2S) * np.where(x >= 0, 1, -1)
         res.append(np.clip(cp, -R.CLAMP, R.CLAMP))
     return np.concatenate(res), over
 
@@ -103,6 +106,7 @@ def main():
     ap.add_argument("--lam", type=float, default=0.75, help="ti le diem search trong nhan (phan con lai la ket qua van)")
     ap.add_argument("--K", type=int, default=0, help="0 = tu do"); ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--val", type=float, default=0.02); ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--qfmt", type=int, default=2, choices=[1, 2], help="dinh dang file mang xuat ra (2 = luong tu hoa min hon, mac dinh)")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     log = open(os.path.join(a.out, "train_log.txt"), "a")
@@ -150,7 +154,7 @@ def main():
         vl = val_loss()
         P("epoch %d  train %.5f  val %.5f  lr %.2e  %.0f phut" % (ep + 1, tl / max(tn, 1), vl, lr if tn else 0, (time.time() - t0) / 60))
         if vl < best:
-            best = vl; R.write_bin(export_q(model, K), os.path.join(a.out, "nnue.bin"))
+            best = vl; R.write_bin(export_q(model, K, a.qfmt), os.path.join(a.out, "nnue.bin"))
             torch.save(model.state_dict(), os.path.join(a.out, "ckpt.pt"))
         if done: break
     # kiem tra luong tu hoa tren tap val
