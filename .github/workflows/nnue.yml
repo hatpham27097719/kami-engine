@@ -16,6 +16,8 @@ on:
       match_ms:      {description: "Thoi gian moi nuoc khi dau thu (ms)", default: "200"}
       games:         {description: "(tuy chon) Kho van co trong repo de nhap vao du lieu, vd. games/*.txt (de trong = khong nhap)", default: ""}
       max_games:     {description: "(tuy chon) So van toi da lay NGAU NHIEN tu kho van (10000 ~ 1 gio nhap; 0 = lay het, de y thoi gian)", default: "10000"}
+      init_ckpt:     {description: "(tuy chon) File ckpt.pt trong repo de HOC TIEP tu mang cu thay vi hoc lai tu dau, vd. ckpt.pt (de trong = hoc tu dau)", default: ""}
+      lr:            {description: "Toc do hoc khi hoc tiep (chi dung khi co init_ckpt; 2e-4 la hop ly, hoc tu dau luon dung 1e-3)", default: "2e-4"}
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -134,9 +136,18 @@ jobs:
         env:
           TM: ${{ github.event.inputs.train_minutes }}
           EPOCHS: ${{ github.event.inputs.epochs }}
+          INIT: ${{ github.event.inputs.init_ckpt }}
+          LR: ${{ github.event.inputs.lr }}
         run: |
           ls -l data | head; du -sh data
-          python3 nnue/train.py --data "data/*.gz" "data_prev/*.gz" --out out --minutes "$TM" --epochs "$EPOCHS"
+          EXTRA=""
+          if [ -n "$INIT" ]; then
+            if [ ! -f "$INIT" ]; then echo "KHONG tim thay $INIT trong repo (upload file vao goc repo, hoac de trong o init_ckpt)"; exit 1; fi
+            EXTRA="--init $INIT --lr ${LR:-2e-4}"
+            echo "HOC TIEP tu $INIT, lr=${LR:-2e-4}"
+          fi
+          python3 nnue/train.py --data "data/*.gz" "data_prev/*.gz" --out out --minutes "$TM" --epochs "$EPOCHS" $EXTRA
+          if [ -n "$INIT" ] && ! grep -q "tiep tuc tu" out/train_log.txt; then echo "LOI: $INIT khong duoc nap, run nay da hoc lai tu dau"; exit 1; fi
           echo '```' >> $GITHUB_STEP_SUMMARY; tail -n 25 out/train_log.txt >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY
       - name: Kiem tra C++ khop numpy
         run: |
