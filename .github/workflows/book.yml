@@ -2,8 +2,8 @@ name: book-phu-nhanh
 on:
   workflow_dispatch:
     inputs:
-      shards:   { description: "So job chay song song (toi da 20)", default: "10" }
-      minutes:  { description: "Thoi gian moi job (phut, toi da ~330)", default: "300" }
+      shards:   { description: "So job chay song song (toi da 20)", default: "20" }
+      minutes:  { description: "Thoi gian moi job (phut, toi da ~330)", default: "330" }
       depth:    { description: "Do sau Pikafish", default: "20" }
       multipv:  { description: "So nuoc ung vien moi vi tri", default: "6" }
       tight:    { description: "Nuoc trong X cp so voi tot nhat = nuoc chinh", default: "35" }
@@ -14,10 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      n: ${{ steps.m.outputs.n }}
     steps:
       - id: m
         run: |
           n=${{ inputs.shards }}; [ "$n" -gt 20 ] && n=20
+          echo "n=$n" >> $GITHUB_OUTPUT
           echo "matrix=$(python3 -c "import json;print(json.dumps(list(range($n))))")" >> $GITHUB_OUTPUT
   shard:
     needs: plan
@@ -34,16 +36,19 @@ jobs:
       - name: Lay Pikafish
         id: pf
         env: { GH_TOKEN: "${{ github.token }}" }
+        shell: bash
         run: |
+          set -o pipefail
           bash tools/book/get_pikafish.sh "$PWD/pf" | tee pf.log
+          if ! grep -q '^PIKAFISH=.' pf.log; then echo "::error::Khong lay duoc Pikafish"; exit 1; fi
           echo "bin=$(grep '^PIKAFISH=' pf.log | tail -1 | cut -d= -f2-)" >> $GITHUB_OUTPUT
           echo "nnue=$(grep '^NNUE=' pf.log | tail -1 | cut -d= -f2-)" >> $GITHUB_OUTPUT
       - name: Phan tich
         run: |
           EV=""; [ -n "${{ steps.pf.outputs.nnue }}" ] && EV="--evalfile ${{ steps.pf.outputs.nnue }}"
           cd $(dirname "${{ steps.pf.outputs.bin }}")
-          node $GITHUB_WORKSPACE/tools/book/bookexp.js shard --book $GITHUB_WORKSPACE/book \
-            --shard ${{ matrix.shard }} --of ${{ inputs.shards }} --engine "${{ steps.pf.outputs.bin }}" \
+          nice -n 10 node $GITHUB_WORKSPACE/tools/book/bookexp.js shard --book $GITHUB_WORKSPACE/book \
+            --shard ${{ matrix.shard }} --of ${{ needs.plan.outputs.n }} --engine "${{ steps.pf.outputs.bin }}" \
             --minutes ${{ inputs.minutes }} --depth ${{ inputs.depth }} --multipv ${{ inputs.multipv }} \
             --tight ${{ inputs.tight }} --wide ${{ inputs.wide }} --wscale ${{ inputs.wscale }} --workers 3 $EV \
             --out $GITHUB_WORKSPACE/adds-${{ matrix.shard }}.json
