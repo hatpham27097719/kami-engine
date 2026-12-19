@@ -18,6 +18,7 @@ on:
       max_games:     {description: "(tuy chon) So van toi da lay NGAU NHIEN tu kho van (10000 ~ 1 gio nhap; 0 = lay het, de y thoi gian)", default: "10000"}
       init_ckpt:     {description: "(tuy chon) File ckpt.pt trong repo de HOC TIEP tu mang cu thay vi hoc lai tu dau, vd. ckpt.pt (de trong = hoc tu dau)", default: ""}
       lr:            {description: "Toc do hoc khi hoc tiep (chi dung khi co init_ckpt; 2e-4 la hop ly, hoc tu dau luon dung 1e-3)", default: "2e-4"}
+      k_cp:          {description: "K (cp) CO DINH cho nhan huan luyen, giu thang diem giua cac vong khong troi (200 = mang hien tai; 0 = tu khop moi vong, de bi lech)", default: "200"}
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -81,12 +82,13 @@ jobs:
           REPEAT: "3"          # nhan ban du lieu kho van (sua so nay neu muon tang/giam trong luong so voi du lieu tu dau)
           USE_NET: ${{ github.event.inputs.use_net }}
           MAXG: ${{ github.event.inputs.max_games }}
+          SEED: ${{ github.run_number }}
         run: |
           FILES=$(ls $GAMES 2>/dev/null || true)
           if [ -z "$FILES" ]; then echo "KHONG tim thay file van nao khop: $GAMES"; exit 1; fi
           echo "File van: $FILES"
           # chuyen dinh dang (bo so nuoc, dua ket qua len dau dong, phat lai bang luat co) + lay mau ngau nhien
-          python3 nnue/games_convert.py --fmt text --max-games "${MAXG:-0}" --seed 1 --keep-prefix 20 $FILES > conv_games.txt
+          python3 nnue/games_convert.py --fmt text --max-games "${MAXG:-0}" --seed "${SEED:-1}" --keep-prefix 20 $FILES > conv_games.txt
           echo "Sau chuyen doi: $(wc -l < conv_games.txt) van"
           FILES=conv_games.txt
           if [ "$USE_NET" = "true" ] && [ -f nnue.bin ]; then NET="--nnue nnue.bin"; else NET="--hce"; fi
@@ -138,6 +140,7 @@ jobs:
           EPOCHS: ${{ github.event.inputs.epochs }}
           INIT: ${{ github.event.inputs.init_ckpt }}
           LR: ${{ github.event.inputs.lr }}
+          KCP: ${{ github.event.inputs.k_cp }}
         run: |
           ls -l data | head; du -sh data
           EXTRA=""
@@ -146,7 +149,7 @@ jobs:
             EXTRA="--init $INIT --lr ${LR:-2e-4}"
             echo "HOC TIEP tu $INIT, lr=${LR:-2e-4}"
           fi
-          python3 nnue/train.py --data "data/*.gz" "data_prev/*.gz" --out out --minutes "$TM" --epochs "$EPOCHS" $EXTRA
+          python3 nnue/train.py --data "data/*.gz" "data_prev/*.gz" --out out --minutes "$TM" --epochs "$EPOCHS" --K "${KCP:-200}" $EXTRA
           if [ -n "$INIT" ] && ! grep -q "tiep tuc tu" out/train_log.txt; then echo "LOI: $INIT khong duoc nap, run nay da hoc lai tu dau"; exit 1; fi
           echo '```' >> $GITHUB_STEP_SUMMARY; tail -n 25 out/train_log.txt >> $GITHUB_STEP_SUMMARY; echo '```' >> $GITHUB_STEP_SUMMARY
       - name: Kiem tra C++ khop numpy
