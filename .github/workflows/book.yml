@@ -9,6 +9,9 @@ on:
       tight:    { description: "Nuoc trong X cp so voi tot nhat = nuoc chinh", default: "35" }
       wide:     { description: "Nuoc trong X cp = nuoc phu (de phu doi thu)", default: "80" }
       wscale:   { description: "He so trong so nuoc moi so voi nuoc manh nhat da co", default: "0.35" }
+      plycap:   { description: "Tran so vi tri phan tich MOI PLY MOI JOB (chia deu 4 file; 0 = khong gioi han)", default: "500" }
+      topk:     { description: "So nuoc moi them toi da moi vi tri (app chi dung top 2-5)", default: "5" }
+      minp:     { description: "Bo nhanh co xac suat thap hon nguong nay", default: "1e-8" }
 jobs:
   plan:
     runs-on: ubuntu-latest
@@ -50,7 +53,7 @@ jobs:
           nice -n 10 node $GITHUB_WORKSPACE/tools/book/bookexp.js shard --book $GITHUB_WORKSPACE/book \
             --shard ${{ matrix.shard }} --of ${{ needs.plan.outputs.n }} --engine "${{ steps.pf.outputs.bin }}" \
             --minutes ${{ inputs.minutes }} --depth ${{ inputs.depth }} --multipv ${{ inputs.multipv }} \
-            --tight ${{ inputs.tight }} --wide ${{ inputs.wide }} --wscale ${{ inputs.wscale }} --workers 3 $EV \
+            --tight ${{ inputs.tight }} --wide ${{ inputs.wide }} --wscale ${{ inputs.wscale }} --workers 3 --plycap ${{ inputs.plycap }} --topk ${{ inputs.topk }} --minp ${{ inputs.minp }} $EV \
             --out $GITHUB_WORKSPACE/adds-${{ matrix.shard }}.json
       - uses: actions/upload-artifact@v4
         if: always()
